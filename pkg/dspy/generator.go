@@ -63,7 +63,7 @@ func (c GeneratorConfig) CreateModule() (core.Module, error) {
 // CreateGeneratorModule creates a DirectivesCoT generator (Predict + directives_ack; no stock CoT rationale).
 // Shared entry point for all pipelines; lives in strop so apps and product clients can import it.
 
-// Render order: persona (if non-empty, at top) + systemPrompt + globalRules + criterion guidance; then WithXMLFormatting; then humanInstructionsFn when non-nil.
+// Render order is the cache prefix: persona, system prompt, global rules, criterion guidance, then XML and human instructions.
 func CreateGeneratorModule(
 	signature core.Signature,
 	name string,

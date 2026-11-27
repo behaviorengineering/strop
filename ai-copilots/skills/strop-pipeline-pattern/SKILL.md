@@ -44,12 +44,42 @@ description: >-
 - [ ] `XInput` in `types.go` with `ToMap()`, `EvaluationMap()`, `GetVersion()`.
 - [ ] `XClient` with `GenerateX` and **`EvaluateX`** (always both).
 - [ ] `{job}_modules.go`: generator config + `ChainedEvaluatorConfig` with `CriterionIDs`.
+- [ ] `{job}_modules.go` input fields are declared stable-first (frozen instruction is not an input).
+- [ ] `{job}_modules.go` input fields are declared stable-first (frozen instruction is not an input).
 - [ ] Versioned table + repo with `CreateVersionAndSupersedeOlder`.
 - [ ] Register generator **and** evaluation workflow in `register.go`.
 - [ ] Service uses typed input; no duplicate runner logic.
 - [ ] Refinement jobs: `strop/orchestration` — see `strop-orchestration` skill.
 - [ ] Regenerate: explicit options type (`strop/regenerate.RegenerateOptions` or app alias).
 - [ ] Full-vertical execution and data-flow diagram tracing domain inputs, model calls, Go parsing, intermediate structs, Go adapter blobs, and DSPy outputs (see §10).
+
+---
+
+## Prefix-cache layers
+
+When providers bill cache reads, they reuse an unchanged prompt prefix from the first token forward.
+
+- The instruction is the frozen prefix.
+- Declare input fields stable-first.
+- Do not put timestamps, piece ids, notes, feedback, or version in the instruction.
+- SetDemos stay after the instruction because dspy-go formatPrompt puts them there.
+- Do not patch dspy-go.
+
+Job-stable contracts (form guides, locale) belong before piece banks (notes, source text). Put `retrieved_guides`, then `previous_output` and `previous_feedback`, then phase and locked output fields, then `version` last in the input slice. Persona, job rules, XML, and human-writing instructions belong in `CreateGeneratorModule`, not in per-call inputs.
+
+---
+
+## Prefix-cache layers
+
+When providers bill cache reads, they reuse an unchanged prompt prefix from the first token forward.
+
+- The instruction is the frozen prefix.
+- Declare input fields stable-first.
+- Do not put timestamps, piece ids, notes, feedback, or version in the instruction.
+- SetDemos stay after the instruction because dspy-go formatPrompt puts them there.
+- Do not patch dspy-go.
+
+Job-stable contracts (form guides, locale) belong before piece banks (notes, source text). Put `retrieved_guides`, then `previous_output` and `previous_feedback`, then phase and locked output fields, then `version` last in the input slice. Persona, job rules, XML, and human-writing instructions belong in `CreateGeneratorModule`, not in per-call inputs.
 
 ---
 
