@@ -135,6 +135,18 @@ func (f *LLMFactory) CreateLLM(ctx context.Context, provider stropdspy.ProviderC
 			return nil, fmt.Errorf("failed to configure thinking mode: %w", err)
 		}
 	}
+	if len(provider.ExtraBody) > 0 {
+		if apiSchema != apiSchemaOpenAI {
+			return nil, fmt.Errorf("extra_body currently requires an OpenAI-compatible provider")
+		}
+		httpLLM, ok := llmInstance.(httpClientGetter)
+		if !ok {
+			return nil, fmt.Errorf("LLM does not expose an HTTP client")
+		}
+		if err := configureExtraBodyTransport(httpLLM, provider.ExtraBody); err != nil {
+			return nil, fmt.Errorf("failed to configure extra_body: %w", err)
+		}
+	}
 	f.instrumentLLMHTTPClient(llmInstance)
 
 	// llmInstance = core.NewModelContextDecorator(llmInstance) // ❌ DISABLED - causes empty modelID overwrite.
