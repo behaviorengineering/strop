@@ -1,12 +1,9 @@
 package factory
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 )
 
 // extraBodyRoundTripper merges provider extra_body into chat completion JSON.
@@ -39,57 +36,21 @@ func configureExtraBodyTransport(llm httpClientGetter, extra map[string]any) err
 }
 
 func (t extraBodyRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req == nil {
-		return nil, fmt.Errorf("HTTP request is nil")
-	}
-	if len(t.extra) == 0 || req.Body == nil || !strings.HasSuffix(req.URL.Path, "/chat/completions") {
-		return t.roundTrip(req)
-	}
-
-	body, err := io.ReadAll(req.Body)
-	closeErr := req.Body.Close()
-	if err != nil {
-		return nil, fmt.Errorf("read chat completion request: %w", err)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("close chat completion request: %w", closeErr)
-	}
-
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, fmt.Errorf("decode chat completion request: %w", err)
-	}
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	for key, value := range t.extra {
-		if _, exists := payload[key]; exists {
-			continue
+	if len(t.extra) == 0 {
+		if req == nil {
+			return nil, fmt.Errorf("HTTP request is nil")
 		}
-		payload[key] = value
+		return roundTripBase(t.base, req)
 	}
-
-	updatedBody, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("encode chat completion request: %w", err)
-	}
-
-	updatedReq := req.Clone(req.Context())
-	updatedReq.Body = io.NopCloser(bytes.NewReader(updatedBody))
-	updatedReq.ContentLength = int64(len(updatedBody))
-	updatedReq.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(updatedBody)), nil
-	}
-
-	return t.roundTrip(updatedReq)
-}
-
-func (t extraBodyRoundTripper) roundTrip(req *http.Request) (*http.Response, error) {
-	base := t.base
-	if base == nil {
-		base = http.DefaultTransport
-	}
-	return base.RoundTrip(req)
+	return rewriteChatJSON(req, t.base, func(payload map[string]any) error {
+		for key, value := range t.extra {
+			if _, exists := payload[key]; exists {
+				continue
+			}
+			payload[key] = value
+		}
+		return nil
+	})
 }
 
 func cloneJSONMap(in map[string]any) (map[string]any, error) {
