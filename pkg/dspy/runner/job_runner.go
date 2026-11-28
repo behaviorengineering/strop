@@ -161,6 +161,7 @@ func (r *JobRunner) GenerateResult(
 			err,
 		)
 	}
+	// Version, retrieved guides, ACE, and demos stay on this call. Do not write them into signature.Instruction.
 	inputs := input.ToMap()
 	inputs[stropdspy.FieldIterationVersion] = input.GetVersion()
 	if err := r.fillRetrievedGuides(ctx, config.JobName, config.StepName, inputs); err != nil {

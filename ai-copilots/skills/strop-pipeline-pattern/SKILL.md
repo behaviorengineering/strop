@@ -44,12 +44,27 @@ description: >-
 - [ ] `XInput` in `types.go` with `ToMap()`, `EvaluationMap()`, `GetVersion()`.
 - [ ] `XClient` with `GenerateX` and **`EvaluateX`** (always both).
 - [ ] `{job}_modules.go`: generator config + `ChainedEvaluatorConfig` with `CriterionIDs`.
+- [ ] `{job}_modules.go` input fields follow Prefix-cache layers (frozen instruction is not an input).
 - [ ] Versioned table + repo with `CreateVersionAndSupersedeOlder`.
 - [ ] Register generator **and** evaluation workflow in `register.go`.
 - [ ] Service uses typed input; no duplicate runner logic.
 - [ ] Refinement jobs: `strop/orchestration` — see `strop-orchestration` skill.
 - [ ] Regenerate: explicit options type (`strop/regenerate.RegenerateOptions` or app alias).
 - [ ] Full-vertical execution and data-flow diagram tracing domain inputs, model calls, Go parsing, intermediate structs, Go adapter blobs, and DSPy outputs (see §10).
+
+---
+
+## Prefix-cache layers
+
+When providers bill cache reads, they reuse an unchanged prompt prefix from the first token forward. Order every `NewSignature` input slice by volatility, including extractors. JobRunner generators MUST declare `retrieved_guides` (empty when unused) and `version` (`1` when the job has no refinement).
+
+1. Job-stable: form, locale, catalog, `content_type`.
+2. Piece-stable: notes, transcript, `original_text`, `section_text`, then other piece context.
+3. Walk-stable: `focus_section` / `composition_phase` / phase instructions / `locked_output`.
+4. Call-volatile: `retrieved_guides`, then `previous_feedback` / `previous_output` / extractor `raw_feedback`.
+5. `version` last.
+
+Do not put timestamps, piece ids, notes, feedback, or version in the instruction. SetDemos stay after the instruction because dspy-go formatPrompt puts them there. Do not patch dspy-go. Persona, job rules, XML, and human-writing instructions belong in `CreateGeneratorModule`, not in per-call inputs.
 
 ---
 

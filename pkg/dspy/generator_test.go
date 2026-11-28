@@ -3,6 +3,7 @@ package dspy
 import (
 	"testing"
 
+	dspymodules "github.com/behaviorengineering/strop/pkg/dspy/modules"
 	"github.com/behaviorengineering/strop/pkg/evaluation/criteria"
 
 	"github.com/stretchr/testify/assert"
@@ -147,4 +148,39 @@ func TestCreateGeneratorModule_WithCriteria_NoCriteriaGuidanceFn_ReturnsError(t 
 	require.Error(t, err)
 	assert.Nil(t, module)
 	assert.Contains(t, err.Error(), "CriteriaGuidanceFn is required")
+}
+
+func TestCreateGeneratorModule_InstructionUnchangedBySetDemos(t *testing.T) {
+	signature := core.NewSignature(
+		[]core.InputField{
+			{Field: core.NewField("input", core.WithDescription("Test input"))},
+		},
+		[]core.OutputField{
+			{Field: core.NewField("output", core.WithDescription("Test output"))},
+		},
+	)
+
+	module, err := CreateGeneratorModule(
+		signature,
+		"Test Generator",
+		"",
+		"Frozen prefix.",
+		"",
+		nil,
+		nil,
+		nil,
+		false,
+	)
+	require.NoError(t, err)
+	require.NotNil(t, module)
+
+	before := module.GetSignature().Instruction
+	predict, err := dspymodules.PredictOf(module)
+	require.NoError(t, err)
+	predict.SetDemos([]core.Example{})
+
+	after := module.GetSignature().Instruction
+	assert.Equal(t, before, after)
+	assert.Contains(t, after, "Frozen prefix.")
+	assert.NotContains(t, after, FieldIterationVersion)
 }
