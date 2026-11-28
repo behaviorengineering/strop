@@ -51,6 +51,17 @@ func rewriteChatJSON(req *http.Request, base http.RoundTripper, mutate func(map[
 	return roundTripBase(base, updatedReq)
 }
 
+func httpClientOf(llm httpClientGetter) (*http.Client, error) {
+	if llm == nil {
+		return nil, fmt.Errorf("LLM is nil")
+	}
+	client := llm.GetHTTPClient()
+	if client == nil {
+		return nil, fmt.Errorf("LLM HTTP client is nil")
+	}
+	return client, nil
+}
+
 func roundTripBase(base http.RoundTripper, req *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport

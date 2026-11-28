@@ -14,23 +14,17 @@ type extraBodyRoundTripper struct {
 }
 
 func configureExtraBodyTransport(llm httpClientGetter, extra map[string]any) error {
-	if llm == nil {
-		return fmt.Errorf("LLM is nil")
-	}
 	if len(extra) == 0 {
 		return nil
 	}
-
-	client := llm.GetHTTPClient()
-	if client == nil {
-		return fmt.Errorf("LLM HTTP client is nil")
+	client, err := httpClientOf(llm)
+	if err != nil {
+		return err
 	}
-
 	cloned, err := cloneJSONMap(extra)
 	if err != nil {
 		return fmt.Errorf("clone extra_body: %w", err)
 	}
-
 	client.Transport = extraBodyRoundTripper{base: client.Transport, extra: cloned}
 	return nil
 }

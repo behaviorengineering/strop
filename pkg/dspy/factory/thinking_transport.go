@@ -1,9 +1,6 @@
 package factory
 
-import (
-	"fmt"
-	"net/http"
-)
+import "net/http"
 
 // thinkingRoundTripper adds OpenAI reasoning.effort to chat completion requests.
 type thinkingRoundTripper struct {
@@ -11,15 +8,10 @@ type thinkingRoundTripper struct {
 }
 
 func configureThinkingTransport(llm httpClientGetter) error {
-	if llm == nil {
-		return fmt.Errorf("LLM is nil")
+	client, err := httpClientOf(llm)
+	if err != nil {
+		return err
 	}
-
-	client := llm.GetHTTPClient()
-	if client == nil {
-		return fmt.Errorf("LLM HTTP client is nil")
-	}
-
 	client.Transport = thinkingRoundTripper{base: client.Transport}
 	return nil
 }
