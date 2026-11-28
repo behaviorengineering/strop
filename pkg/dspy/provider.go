@@ -24,6 +24,7 @@ type ProviderConfig struct {
 	MaxOutputTokens  int
 	Thinking         bool
 	Grounding        *GroundingConfig
+	ExtraBody        map[string]any
 }
 
 // GetTimeout returns the per-attempt HTTP/LLM timeout.
