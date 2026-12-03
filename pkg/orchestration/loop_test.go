@@ -84,6 +84,21 @@ func (f *fakeRefinementStrategy) SaveVersion(_ context.Context, _ int, _ interfa
 	return f.selectedID, nil
 }
 
+type cleanDraftStrategy struct {
+	fakeRefinementStrategy
+}
+
+func (c *cleanDraftStrategy) SaveVersion(_ context.Context, _ int, _ interface{}, _ *IterationOutput) (uuid.UUID, error) {
+	c.saveCount++
+	id := uuid.New()
+	c.selectedID = id
+	return id, nil
+}
+
+func (c *cleanDraftStrategy) KeepCleanDraft(*IterationOutput) bool {
+	return true
+}
+
 func (f *fakeRefinementStrategy) ContextID() uuid.UUID {
 	if f.entityID == uuid.Nil {
 		return uuid.New()
@@ -135,6 +150,31 @@ func TestRunRefinementLoop_scoreDecreaseReturnsPreviousSelection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, previousID, id)
 	assert.Equal(t, 1, strategy.saveCount)
+	assert.Equal(t, 2, strategy.generateCount)
+}
+
+func TestRunRefinementLoop_cleanDraftReplacesLowerScore(t *testing.T) {
+	t.Parallel()
+	policy := refinement.NewService(testStropLogger(), "rejected", "pending", 0)
+	previousID := uuid.New()
+	strategy := &cleanDraftStrategy{fakeRefinementStrategy: fakeRefinementStrategy{
+		selectedID: previousID,
+		scores:     []float64{8.0, 6.0},
+		feedbacks:  []string{"ok", "clean"},
+	}}
+	strategy.withInitialScore = true
+
+	id, err := RunRefinementLoop(
+		context.Background(),
+		uuid.New(),
+		strategy,
+		policy,
+		5,
+		nil,
+	)
+	require.NoError(t, err)
+	assert.NotEqual(t, previousID, id)
+	assert.Equal(t, 2, strategy.saveCount)
 	assert.Equal(t, 2, strategy.generateCount)
 }
 

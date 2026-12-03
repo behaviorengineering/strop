@@ -59,6 +59,14 @@ type StoppingPolicy interface {
 	AttemptHealing(ctx context.Context, diagnosis *refinement.ProblemDiagnosis, originalFeedback string, previousScore, currentScore float64) (*refinement.HealingResult, error)
 }
 
+// CleanDraftKeeper is optional. When a finished draft scores under the stored
+// row, the loop saves it anyway if KeepCleanDraft reports no open structural
+// failure. The host defines what "clean" means. A draft that still fails stays
+// on the stored row.
+type CleanDraftKeeper interface {
+	KeepCleanDraft(out *IterationOutput) bool
+}
+
 // HealingStrategy is optional: when score decreases, the loop can ask for a diagnosis and attempt healing.
 // If the strategy does not implement this, no self-healing is performed.
 type HealingStrategy interface {
