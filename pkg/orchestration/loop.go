@@ -141,6 +141,18 @@ func runRefinementRecursive(
 				}
 			}
 		}
+		if scoreDecreased {
+			if keeper, ok := strategy.(CleanDraftKeeper); ok && keeper.KeepCleanDraft(out) {
+				id, err := strategy.SaveVersion(ctx, state.version, out.OutputState, out)
+				if err != nil {
+					finishACE(ace.OutcomeFailure)
+					return uuid.Nil, err
+				}
+				finishACE(ace.OutcomeSuccess)
+				sendEvent(eventChan, fmt.Sprintf("Score decreased from %.1f to %.1f. Keeping the clean draft.", state.previousScore, out.Score))
+				return id, nil
+			}
+		}
 		finishACE(ace.OutcomeFailure)
 		sendEvent(eventChan, fmt.Sprintf("Score decreased from %.1f to %.1f. Stopping refinement.", state.previousScore, out.Score))
 		return state.selectedID, nil

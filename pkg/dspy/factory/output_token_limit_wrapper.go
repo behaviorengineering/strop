@@ -73,6 +73,16 @@ func (w *OutputTokenLimitWrapper) GenerateWithContent(ctx context.Context, conte
 	return response, nil
 }
 
+// StreamGenerate intercepts streamed completions so the configured output cap reaches the request.
+func (w *OutputTokenLimitWrapper) StreamGenerate(ctx context.Context, prompt string, options ...core.GenerateOption) (*core.StreamResponse, error) {
+	return w.LLM.StreamGenerate(ctx, prompt, w.injectMaxTokens(options)...)
+}
+
+// StreamGenerateWithContent intercepts streamed multimodal completions so the configured output cap reaches the request.
+func (w *OutputTokenLimitWrapper) StreamGenerateWithContent(ctx context.Context, content []core.ContentBlock, options ...core.GenerateOption) (*core.StreamResponse, error) {
+	return w.LLM.StreamGenerateWithContent(ctx, content, w.injectMaxTokens(options)...)
+}
+
 // injectMaxTokens injects max_tokens into GenerateOptions if configured.
 // Returns the options slice with max_tokens option prepended if limit is set.
 func (w *OutputTokenLimitWrapper) injectMaxTokens(options []core.GenerateOption) []core.GenerateOption {
@@ -81,19 +91,20 @@ func (w *OutputTokenLimitWrapper) injectMaxTokens(options []core.GenerateOption)
 		return options
 	}
 
-	// Prepend max_tokens option so it can be overridden by caller if needed.
-	// We need to check if dspy-go has a WithMaxTokens function, or we need to modify opts directly.
-	// For now, we'll create a custom option that sets MaxTokens.
+	// dspy-go NewGenerateOptions fills MaxTokens with 8192 before any caller option runs.
+	// Treat that library default as unset so provider max_output_tokens replaces it.
+	// This option is prepended, so a later GenerateOption can still override the value.
+	libraryDefault := core.NewGenerateOptions().MaxTokens
 	maxTokensOption := func(opts *core.GenerateOptions) {
-		// Only set if not already set by caller.
-		if opts.MaxTokens <= 0 {
-			opts.MaxTokens = w.maxOutputTokens
-			if w.logger != nil {
-				w.logger.WithFields(map[string]interface{}{
-					logFieldModel:           w.modelID,
-					logFieldMaxOutputTokens: w.maxOutputTokens,
-				}).Debug("Injected max_output_tokens into GenerateOptions")
-			}
+		if opts.MaxTokens > 0 && opts.MaxTokens != libraryDefault {
+			return
+		}
+		opts.MaxTokens = w.maxOutputTokens
+		if w.logger != nil {
+			w.logger.WithFields(map[string]interface{}{
+				logFieldModel:           w.modelID,
+				logFieldMaxOutputTokens: w.maxOutputTokens,
+			}).Debug("Injected max_output_tokens into GenerateOptions")
 		}
 	}
 
