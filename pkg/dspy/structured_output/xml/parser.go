@@ -371,15 +371,31 @@ func plainTextFieldNames(signature core.Signature, config XMLConfig) []string {
 // xmlTagTokenRe matches opening, closing, and self-closing element tags (not CDATA/declarations).
 var xmlTagTokenRe = regexp.MustCompile(`</?([A-Za-z_][\w.-]*)(?:\s[^>]*)?\s*/?>`)
 
-// repairUnclosedElementTags closes still-open tags when the model truncated output before </response>.
-// It is a no-op when </response> is already present so well-formed documents are unchanged.
+// repairUnclosedElementTags closes still-open tags when the model truncated output before
+// </response> or closed </response> while inner fields were still open.
 func repairUnclosedElementTags(xmlContent string) string {
 	if xmlContent == "" {
 		return xmlContent
 	}
 	lower := strings.ToLower(xmlContent)
-	if strings.Contains(lower, "</response>") {
-		return xmlContent
+	closeIdx := strings.LastIndex(lower, "</response>")
+	if closeIdx >= 0 {
+		inner := xmlContent[:closeIdx]
+		tail := xmlContent[closeIdx:]
+		inner = stripIncompleteTrailingTag(inner)
+		stack := openTagStackBeforeResponseClose(inner)
+		if len(stack) == 0 {
+			return xmlContent
+		}
+		var b strings.Builder
+		b.WriteString(inner)
+		for i := len(stack) - 1; i >= 0; i-- {
+			b.WriteString("</")
+			b.WriteString(stack[i])
+			b.WriteString(">")
+		}
+		b.WriteString(tail)
+		return b.String()
 	}
 	content := stripIncompleteTrailingTag(xmlContent)
 	stack := openTagStack(content)
@@ -406,6 +422,23 @@ func stripIncompleteTrailingTag(s string) string {
 		return strings.TrimRight(s[:last], " \t\n\r")
 	}
 	return s
+}
+
+// openTagStackBeforeResponseClose returns still-open tags inside a document that will end with </response>.
+// The outer <response> wrapper stays open until the closing tag in tail and must not be closed twice.
+func openTagStackBeforeResponseClose(xmlContent string) []string {
+	stack := openTagStack(xmlContent)
+	if len(stack) == 0 {
+		return stack
+	}
+	out := stack[:0]
+	for _, name := range stack {
+		if strings.EqualFold(name, "response") {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
 }
 
 func openTagStack(xmlContent string) []string {

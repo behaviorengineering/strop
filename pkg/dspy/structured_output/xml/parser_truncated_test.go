@@ -30,6 +30,27 @@ func TestRepairUnclosedElementTags_LeavesCompleteDocumentUnchanged(t *testing.T)
 	}
 }
 
+func TestRepairUnclosedElementTags_ClosesOpenFieldsBeforeResponseEnd(t *testing.T) {
+	in := `<response>
+<directives_ack><![CDATA[ack]]></directives_ack>
+<updated_context><![CDATA[
+- Bullet one
+- Bullet two
+</response>`
+	got := repairUnclosedElementTags(in)
+	if !strings.Contains(got, "</updated_context>") {
+		t.Fatalf("expected closed updated_context, got:\n%s", got)
+	}
+	if !strings.Contains(got, "</response>") {
+		t.Fatalf("expected response closer, got:\n%s", got)
+	}
+	wantOrder := strings.Index(got, "</updated_context>")
+	endOrder := strings.Index(got, "</response>")
+	if wantOrder < 0 || endOrder < 0 || wantOrder > endOrder {
+		t.Fatalf("updated_context must close before response:\n%s", got)
+	}
+}
+
 func TestRepairUnclosedElementTags_StripsIncompleteTrailingTag(t *testing.T) {
 	in := `<response><story_titles><item>Title</item></story_titles><story_summaries><item>Sum`
 	got := repairUnclosedElementTags(in)
