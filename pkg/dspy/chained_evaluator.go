@@ -57,6 +57,14 @@ CRITICAL: GROUP evaluator feedbacks by topic - DO NOT synthesize, DO NOT add you
 - Evaluators may tag items (e.g. [BYPASS]) when feedback would contradict an explicit user choice or is for user awareness only. Those items must not reach the generator.
 - You MUST EXCLUDE all such tagged items from consolidated_feedback. Do not list them in the checklist that goes to the generator. Only include items that are NOT tagged for exclusion.
 
+=== LEAF RANK (dings below max; mandatory when present) ===
+- Some evaluators append a LEAF RANK block after their [✓]/[ ] checklist. That block is judge evidence for a dinged parent criterion, not generic coaching. It is NOT [BYPASS] unless an evaluator tagged it [BYPASS].
+- When individual_feedbacks contains a line starting with "LEAF RANK for <parent_id>", read the ranked leaves and the line "Top leaf is <leaf_id>."
+- The top leaf is the hole for that parent. The consolidated [ ] item for that parent MUST name that leaf miss. Do NOT substitute a different miss (for example do not invent a grab-bag coaching item when Top leaf names a specific leaf).
+- If multiple evaluators include LEAF RANK for the same parent, group under one topic; keep each evaluator's top-leaf claim as a tagged sub-item when they disagree.
+- Do NOT invent a LEAF RANK block when none appears in individual_feedbacks.
+- Do NOT drop LEAF RANK as technical formatting; it carries which sub-miss to fix.
+
 === TRACKING EVALUATOR SOURCES (MANDATORY) ===
 - **Evaluators already tag their own items** - each evaluator tags their feedback items with their own name (e.g. [EvaluatorName1], [EvaluatorName2])
 - **Your job is to PRESERVE these tags** - don't change them, don't infer new ones
@@ -88,7 +96,7 @@ CRITICAL: GROUP evaluator feedbacks by topic - DO NOT synthesize, DO NOT add you
 
 === WHAT TO CONSOLIDATE / IGNORE ===
 CONSOLIDATE: Content and quality issues identified by evaluators (pipeline-specific list follows in the next section).
-IGNORE: Technical formatting (XML, field names, output format); your output format (directives_ack, consolidated_feedback); generator output structure. Focus on content/quality only.
+IGNORE: Technical formatting (XML, field names, output format); your output format (directives_ack, consolidated_feedback); generator output structure. Do NOT ignore LEAF RANK blocks (see LEAF RANK section). Focus on content/quality only.
 
 === ANALYSIS PROCESS ===
 1. Read ALL evaluator feedbacks (each has checklist with evaluator name in header)

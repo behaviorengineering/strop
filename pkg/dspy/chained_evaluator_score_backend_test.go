@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/behaviorengineering/strop/pkg/evaluation"
 	"github.com/behaviorengineering/strop/pkg/evaluation/criteria"
 	"github.com/behaviorengineering/strop/pkg/evaluation/scoring"
 
@@ -367,4 +368,91 @@ func TestChainedEvaluatorModule_Process_feedbackThenScore_emptyLeafScoresError(t
 	assert.Contains(t, err.Error(), "empty criterion_scores")
 	require.True(t, parent.called)
 	require.True(t, leaves.called)
+}
+
+func TestConsolidatorPromptBuilder_BuildIncludesLeafRank(t *testing.T) {
+	t.Parallel()
+	got := NewConsolidatorPromptBuilder().WithSuffix("=== SUFFIX ===").Build()
+	assert.Contains(t, got, "=== LEAF RANK")
+	assert.Contains(t, got, "LEAF RANK for")
+	assert.Contains(t, got, "Top leaf")
+	assert.Contains(t, got, "Do NOT invent a LEAF RANK")
+	assert.Contains(t, got, "=== SUFFIX ===")
+}
+
+func TestCreateChainedModulesFromConfig_setsParentLeafRankOnEveryRole(t *testing.T) {
+	criteria.DefaultRegistry().Register(criteria.CriterionDescription{
+		ID:        "leaf_a",
+		Name:      "A miss",
+		Scoring:   "2 points: this is the hole.\n1 point: mixed.\n0 points: not this hole.",
+		MaxPoints: 2,
+	})
+	scorePrompt := "CRITERION ID MAPPING\n- Instruction Compliance → \"instruction_compliance\"\n"
+	leafBackend := &recordingScoreBackend{
+		result: scoring.ScoreResult{
+			CriterionScores: map[string]float64{"leaf_a": 1.90},
+			DirectivesAck:   "leaf ack",
+		},
+	}
+	parentMods := []criteria.ParentModifiers{{
+		Parent: criteria.CriterionIDInstructionCompliance,
+		Leaves: []criteria.Modifier{{ID: "leaf_a"}},
+	}}
+	cfg := &ChainedEvaluatorConfig{
+		Signature: DefaultChainedEvaluatorSignature(),
+		RolePrompts: map[evaluation.EvaluatorKey]ChainedEvaluatorRolePrompts{
+			"evaluator_a": {
+				FeedbackAnalysisPrompt: "Analyze.",
+				ScoreGenerationPrompt:  scorePrompt,
+			},
+			"evaluator_b": {
+				FeedbackAnalysisPrompt: "Analyze.",
+				ScoreGenerationPrompt:  scorePrompt,
+			},
+		},
+		ParentModifiers: parentMods,
+		LeafScoreBackendFactory: func() (scoring.Backend, error) {
+			return leafBackend, nil
+		},
+	}
+	mods, err := CreateChainedModulesFromConfig(cfg, nil)
+	require.NoError(t, err)
+	require.Len(t, mods, 2)
+
+	const checklist = "[ ] instruction_compliance: fix"
+	intercept := []core.ModuleInterceptor{
+		func(ctx context.Context, inputs map[string]any, info *core.ModuleInfo, handler core.ModuleHandler, _ ...core.Option) (map[string]any, error) {
+			if info != nil && strings.Contains(info.ModuleName, "Feedback Analysis") {
+				return map[string]any{
+					FieldFeedback:      checklist,
+					FieldDirectivesAck: "1. Reviewed draft.",
+				}, nil
+			}
+			return handler(ctx, inputs)
+		},
+	}
+
+	for key, mod := range mods {
+		chained, ok := mod.(*ChainedEvaluatorModule)
+		require.True(t, ok, "role %s", key)
+		parent := &recordingScoreBackend{
+			result: scoring.ScoreResult{
+				CriterionScores: map[string]float64{"instruction_compliance": 1.41},
+				DirectivesAck:   "jev ack",
+			},
+		}
+		chained.scoreBackend = parent
+		chained.SetInterceptors(intercept)
+		outs, err := chained.Process(context.Background(), map[string]interface{}{
+			FieldGeneratorInput:  map[string]interface{}{"version": 1},
+			FieldGeneratorOutput: map[string]interface{}{"text": "hello"},
+		})
+		require.NoError(t, err, "role %s", key)
+		require.True(t, parent.called, "role %s", key)
+		feedback := outs[FieldFeedback].(string)
+		require.Contains(t, feedback, checklist, "role %s", key)
+		require.Contains(t, feedback, "LEAF RANK for instruction_compliance", "role %s", key)
+		require.Contains(t, feedback, "Top leaf is leaf_a", "role %s", key)
+	}
+	require.True(t, leafBackend.called)
 }
