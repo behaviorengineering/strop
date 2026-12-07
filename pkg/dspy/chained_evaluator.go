@@ -392,7 +392,7 @@ func (c *ChainedEvaluatorModule) processFeedbackThenScore(ctx context.Context, i
 	}
 	leafEvidence, rankErr := c.rankDingedParentLeaves(ctx, generated.CriterionScores, scoreReq, opts...)
 	if rankErr != nil {
-		return nil, rankErr
+		return nil, fmt.Errorf("leaf rank after score generation: %w", rankErr)
 	}
 	if leafEvidence != "" {
 		feedback = feedback + "\n\n" + leafEvidence

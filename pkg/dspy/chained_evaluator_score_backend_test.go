@@ -270,3 +270,101 @@ func TestChainedEvaluatorModule_Process_feedbackThenScore_skipsLeavesAtParentMax
 	require.True(t, parent.called)
 	require.False(t, leaves.called)
 }
+
+func TestChainedEvaluatorModule_Process_feedbackThenScore_emptyFeedbackErrors(t *testing.T) {
+	stub := &recordingScoreBackend{
+		result: scoring.ScoreResult{
+			CriterionScores: map[string]float64{"instruction_compliance": 2},
+			DirectivesAck:   "jev ack",
+		},
+	}
+	scorePrompt := "CRITERION ID MAPPING\n- Instruction Compliance → \"instruction_compliance\"\n"
+	mod, err := CreateChainedEvaluatorModuleWithScoreBackend(
+		DefaultChainedEvaluatorSignature(),
+		"Test Evaluator",
+		"Analyze the draft.",
+		scorePrompt,
+		"",
+		nil,
+		stub,
+	)
+	require.NoError(t, err)
+
+	mod.SetInterceptors([]core.ModuleInterceptor{
+		func(ctx context.Context, inputs map[string]any, info *core.ModuleInfo, handler core.ModuleHandler, _ ...core.Option) (map[string]any, error) {
+			if info != nil && strings.Contains(info.ModuleName, "Feedback Analysis") {
+				return map[string]any{
+					FieldFeedback:      "",
+					FieldDirectivesAck: "1. Empty checklist.",
+				}, nil
+			}
+			return handler(ctx, inputs)
+		},
+	})
+
+	_, err = mod.Process(context.Background(), map[string]interface{}{
+		FieldGeneratorInput:  map[string]interface{}{"version": 1},
+		FieldGeneratorOutput: map[string]interface{}{"text": "hello"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "feedback field is empty")
+	require.False(t, stub.called)
+}
+
+func TestChainedEvaluatorModule_Process_feedbackThenScore_emptyLeafScoresError(t *testing.T) {
+	criteria.DefaultRegistry().Register(criteria.CriterionDescription{
+		ID:        "leaf_a",
+		Name:      "A miss",
+		Scoring:   "2 points: this is the hole.\n1 point: mixed.\n0 points: not this hole.",
+		MaxPoints: 2,
+	})
+	parent := &recordingScoreBackend{
+		result: scoring.ScoreResult{
+			CriterionScores: map[string]float64{"instruction_compliance": 1.41},
+			DirectivesAck:   "jev ack",
+		},
+	}
+	leaves := &recordingScoreBackend{
+		result: scoring.ScoreResult{
+			CriterionScores: map[string]float64{},
+			DirectivesAck:   "leaf ack",
+		},
+	}
+	scorePrompt := "CRITERION ID MAPPING\n- Instruction Compliance → \"instruction_compliance\"\n"
+	mod, err := CreateChainedEvaluatorModuleWithScoreBackend(
+		DefaultChainedEvaluatorSignature(),
+		"Test Evaluator",
+		"Analyze the draft.",
+		scorePrompt,
+		"",
+		nil,
+		parent,
+	)
+	require.NoError(t, err)
+	mod.SetParentLeafRank([]criteria.ParentModifiers{{
+		Parent: criteria.CriterionIDInstructionCompliance,
+		Leaves: []criteria.Modifier{{ID: "leaf_a"}},
+	}}, leaves)
+
+	mod.SetInterceptors([]core.ModuleInterceptor{
+		func(ctx context.Context, inputs map[string]any, info *core.ModuleInfo, handler core.ModuleHandler, _ ...core.Option) (map[string]any, error) {
+			if info != nil && strings.Contains(info.ModuleName, "Feedback Analysis") {
+				return map[string]any{
+					FieldFeedback:      "[ ] instruction_compliance: fix",
+					FieldDirectivesAck: "1. Used draft.",
+				}, nil
+			}
+			return handler(ctx, inputs)
+		},
+	})
+
+	_, err = mod.Process(context.Background(), map[string]interface{}{
+		FieldGeneratorInput:  map[string]interface{}{"version": 1},
+		FieldGeneratorOutput: map[string]interface{}{"text": "hello"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "leaf rank after score generation")
+	assert.Contains(t, err.Error(), "empty criterion_scores")
+	require.True(t, parent.called)
+	require.True(t, leaves.called)
+}
