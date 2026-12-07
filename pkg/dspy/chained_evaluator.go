@@ -57,6 +57,14 @@ CRITICAL: GROUP evaluator feedbacks by topic - DO NOT synthesize, DO NOT add you
 - Evaluators may tag items (e.g. [BYPASS]) when feedback would contradict an explicit user choice or is for user awareness only. Those items must not reach the generator.
 - You MUST EXCLUDE all such tagged items from consolidated_feedback. Do not list them in the checklist that goes to the generator. Only include items that are NOT tagged for exclusion.
 
+=== LEAF RANK (dings below max; mandatory when present) ===
+- Some evaluators append a LEAF RANK block after their [✓]/[ ] checklist. That block is judge evidence for a dinged parent criterion, not generic coaching. It is NOT [BYPASS] unless an evaluator tagged it [BYPASS].
+- When individual_feedbacks contains a line starting with "LEAF RANK for <parent_id>", read the ranked leaves and the line "Top leaf is <leaf_id>."
+- The top leaf is the hole for that parent. The consolidated [ ] item for that parent MUST name that leaf miss. Do NOT substitute a different miss (for example do not invent a grab-bag coaching item when Top leaf names a specific leaf).
+- If multiple evaluators include LEAF RANK for the same parent, group under one topic; keep each evaluator's top-leaf claim as a tagged sub-item when they disagree.
+- Do NOT invent a LEAF RANK block when none appears in individual_feedbacks.
+- Do NOT drop LEAF RANK as technical formatting; it carries which sub-miss to fix.
+
 === TRACKING EVALUATOR SOURCES (MANDATORY) ===
 - **Evaluators already tag their own items** - each evaluator tags their feedback items with their own name (e.g. [EvaluatorName1], [EvaluatorName2])
 - **Your job is to PRESERVE these tags** - don't change them, don't infer new ones
@@ -88,7 +96,7 @@ CRITICAL: GROUP evaluator feedbacks by topic - DO NOT synthesize, DO NOT add you
 
 === WHAT TO CONSOLIDATE / IGNORE ===
 CONSOLIDATE: Content and quality issues identified by evaluators (pipeline-specific list follows in the next section).
-IGNORE: Technical formatting (XML, field names, output format); your output format (directives_ack, consolidated_feedback); generator output structure. Focus on content/quality only.
+IGNORE: Technical formatting (XML, field names, output format); your output format (directives_ack, consolidated_feedback); generator output structure. Do NOT ignore LEAF RANK blocks (see LEAF RANK section). Focus on content/quality only.
 
 === ANALYSIS PROCESS ===
 1. Read ALL evaluator feedbacks (each has checklist with evaluator name in header)
@@ -214,7 +222,6 @@ type ChainedEvaluatorModule struct {
 	signature              core.Signature
 	scoreCriterionIDs      []criteria.CriterionID
 	scoreGenerationPrompt  string
-	scoreThenFeedback      bool
 }
 
 // CreateChainedEvaluatorModule creates a chained evaluator (feedback analysis -> score generation).
@@ -228,7 +235,7 @@ func CreateChainedEvaluatorModule(
 	persona string,
 	formatSignature EvaluatorSignatureFormatter,
 ) (*ChainedEvaluatorModule, error) {
-	return createChainedEvaluatorModule(signature, roleName, feedbackAnalysisPrompt, scoreGenerationPrompt, persona, formatSignature, nil, false)
+	return createChainedEvaluatorModule(signature, roleName, feedbackAnalysisPrompt, scoreGenerationPrompt, persona, formatSignature, nil)
 }
 
 // CreateChainedEvaluatorModuleWithScoreBackend is like CreateChainedEvaluatorModule but injects a custom score backend (e.g. JEV).
@@ -241,9 +248,8 @@ func CreateChainedEvaluatorModuleWithScoreBackend(
 	persona string,
 	formatSignature EvaluatorSignatureFormatter,
 	scoreBackend scoring.Backend,
-	scoreThenFeedback bool,
 ) (*ChainedEvaluatorModule, error) {
-	return createChainedEvaluatorModule(signature, roleName, feedbackAnalysisPrompt, scoreGenerationPrompt, persona, formatSignature, scoreBackend, scoreThenFeedback)
+	return createChainedEvaluatorModule(signature, roleName, feedbackAnalysisPrompt, scoreGenerationPrompt, persona, formatSignature, scoreBackend)
 }
 
 func createChainedEvaluatorModule(
@@ -254,7 +260,6 @@ func createChainedEvaluatorModule(
 	persona string,
 	formatSignature EvaluatorSignatureFormatter,
 	scoreBackend scoring.Backend,
-	scoreThenFeedback bool,
 ) (*ChainedEvaluatorModule, error) {
 	evalField := func(name, desc string) core.Field {
 		return core.NewField(name, core.WithNoPrefix(), core.WithDescription(desc))
@@ -272,23 +277,6 @@ func createChainedEvaluatorModule(
 			{Field: evalField("feedback", "Checklist-based feedback. Always provide at least one line: if issues are found list them; if none, write a brief positive summary (e.g. '[✓] All criteria met.'). Never leave this field empty.")},
 		},
 	)
-	if scoreThenFeedback {
-		faInputs := make([]core.InputField, len(signature.Inputs), len(signature.Inputs)+2)
-		copy(faInputs, signature.Inputs)
-		faInputs = append(faInputs,
-			core.InputField{
-				Field: evalField(FieldCriterionScores, "Scores from the score backend; write checklist items only for criteria below max, lowest score first"),
-			},
-			core.InputField{
-				Field: evalField(FieldScoreEvidence, "Rubric bands lowest first, plus LEAF RANK when a parent is dinged; the first leaf is the hole for that parent"),
-			},
-		)
-		feedbackAnalysisSignature = core.NewSignature(
-			faInputs,
-			feedbackAnalysisSignature.Outputs,
-		)
-		feedbackInstruction += SharedInstructions.ChainedScoreThenFeedbackInterpret
-	}
 	feedbackAnalysisSignature = feedbackAnalysisSignature.WithInstruction(feedbackInstruction)
 	feedbackAnalysisSignature = WithXMLFormatting(feedbackAnalysisSignature)
 	if formatSignature != nil {
@@ -347,15 +335,11 @@ func createChainedEvaluatorModule(
 		signature:              combinedSignature,
 		scoreCriterionIDs:      scoreCriterionIDs,
 		scoreGenerationPrompt:  scoreGenerationPrompt,
-		scoreThenFeedback:      scoreThenFeedback,
 	}, nil
 }
 
-// Process runs feedback analysis then score generation, or score then feedback when scoreThenFeedback is set.
+// Process runs feedback analysis then score generation.
 func (c *ChainedEvaluatorModule) Process(ctx context.Context, inputs map[string]interface{}, opts ...core.Option) (map[string]interface{}, error) {
-	if c != nil && c.scoreThenFeedback {
-		return c.processScoreThenFeedback(ctx, inputs, opts...)
-	}
 	return c.processFeedbackThenScore(ctx, inputs, opts...)
 }
 
@@ -414,87 +398,14 @@ func (c *ChainedEvaluatorModule) processFeedbackThenScore(ctx context.Context, i
 	if generated.DirectivesAck == "" {
 		return nil, fmt.Errorf("score generation missing directives_ack")
 	}
-	combinedAck := analysisAck + "\n\n" + generated.DirectivesAck
-
-	return map[string]interface{}{
-		"feedback":         feedback,
-		"criterion_scores": criterionScores,
-		FieldDirectivesAck: combinedAck,
-	}, nil
-}
-
-func (c *ChainedEvaluatorModule) processScoreThenFeedback(ctx context.Context, inputs map[string]interface{}, opts ...core.Option) (map[string]interface{}, error) {
-	rubric, err := criteria.FormatRubric(criteria.DefaultRegistry(), c.scoreCriterionIDs)
-	if err != nil {
-		return nil, fmt.Errorf("score-then-feedback rubric: %w", err)
-	}
-
-	emitEvaluatorStage(ctx, c.name, "scoring")
-	scoreReq := scoring.ScoreRequest{
-		GeneratorInput:  toAnyMap(inputs[FieldGeneratorInput]),
-		GeneratorOutput: toAnyMap(inputs[FieldGeneratorOutput]),
-		Feedback:        rubric,
-		CriterionIDs:    c.scoreCriterionIDs,
-		ScorePrompt:     c.scoreGenerationPrompt,
-		ModuleOptions:   opts,
-	}
-	generated, err := c.scoreBackend.Generate(ctx, scoreReq, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("score generation failed: %w", err)
-	}
-	if len(generated.CriterionScores) == 0 {
-		return nil, fmt.Errorf("criterion_scores map is empty in score generation result — model must emit one XML child tag per criterion ID with numeric scores")
-	}
-	if generated.DirectivesAck == "" {
-		return nil, fmt.Errorf("score generation missing directives_ack")
-	}
-
-	criterionScores := make(map[string]interface{}, len(generated.CriterionScores))
-	for k, v := range generated.CriterionScores {
-		criterionScores[k] = v
-	}
-
-	faInputs := make(map[string]interface{}, len(inputs)+2)
-	for k, v := range inputs {
-		faInputs[k] = v
-	}
-	faInputs[FieldCriterionScores] = criterionScores
-	scoreEvidence := criteria.FormatScoreEvidence(criteria.DefaultRegistry(), generated.CriterionScores)
 	leafEvidence, rankErr := c.rankDingedParentLeaves(ctx, generated.CriterionScores, scoreReq, opts...)
 	if rankErr != nil {
-		return nil, rankErr
+		return nil, fmt.Errorf("leaf rank after score generation: %w", rankErr)
 	}
 	if leafEvidence != "" {
-		scoreEvidence = scoreEvidence + "\n\n" + leafEvidence
+		feedback = feedback + "\n\n" + leafEvidence
 	}
-	faInputs[FieldScoreEvidence] = scoreEvidence
-
-	emitEvaluatorStage(ctx, c.name, "analyzing feedback")
-	feedbackResult, err := c.feedbackAnalysisModule.Process(ctx, faInputs, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("feedback analysis failed: %w", err)
-	}
-	if len(feedbackResult) == 0 {
-		return nil, fmt.Errorf("feedback analysis returned empty result")
-	}
-
-	feedbackValue, exists := feedbackResult["feedback"]
-	if !exists {
-		return nil, fmt.Errorf("feedback field is missing in feedback analysis result")
-	}
-	feedback, ok := feedbackValue.(string)
-	if !ok {
-		return nil, fmt.Errorf("feedback field is not a string (type: %T, value: %v)", feedbackValue, feedbackValue)
-	}
-	if feedback == "" {
-		return nil, fmt.Errorf("feedback field is empty in feedback analysis result - evaluator should always provide feedback (even if just a positive affirmation)")
-	}
-
-	analysisAck, err := ExtractRequiredReasoningField(feedbackResult)
-	if err != nil {
-		return nil, fmt.Errorf("feedback analysis missing directives_ack: %w", err)
-	}
-	combinedAck := generated.DirectivesAck + "\n\n" + analysisAck
+	combinedAck := analysisAck + "\n\n" + generated.DirectivesAck
 
 	return map[string]interface{}{
 		"feedback":         feedback,
@@ -581,7 +492,7 @@ func (c *ChainedEvaluatorModule) GetScoreBackend() scoring.Backend {
 }
 
 // SetParentLeafRank attaches host-owned parent/leaf packs and the leaf score backend.
-// Rank runs only during score-then-feedback when a parent in the pack is below max.
+// Rank runs after parent scoring when a parent in the pack is below max; leaf evidence is appended to feedback.
 func (c *ChainedEvaluatorModule) SetParentLeafRank(mods []criteria.ParentModifiers, leafBackend scoring.Backend) {
 	if c == nil {
 		return
@@ -619,7 +530,7 @@ func (c *ChainedEvaluatorModule) rankDingedParentLeaves(
 		leafIDs := mods.LeafIDs()
 		rubric, err := criteria.FormatRubric(registry, leafIDs)
 		if err != nil {
-			return "", fmt.Errorf("score-then-feedback leaf rubric %s: %w", mods.Parent, err)
+			return "", fmt.Errorf("leaf rank rubric %s: %w", mods.Parent, err)
 		}
 		emitEvaluatorStage(ctx, c.name, "ranking leaves")
 		leafResult, err := c.leafScoreBackend.Generate(ctx, scoring.ScoreRequest{
@@ -631,10 +542,10 @@ func (c *ChainedEvaluatorModule) rankDingedParentLeaves(
 			ModuleOptions:   opts,
 		}, opts...)
 		if err != nil {
-			return "", fmt.Errorf("score-then-feedback leaf rank %s: %w", mods.Parent, err)
+			return "", fmt.Errorf("leaf rank %s: %w", mods.Parent, err)
 		}
 		if len(leafResult.CriterionScores) == 0 {
-			return "", fmt.Errorf("score-then-feedback leaf rank %s: empty criterion_scores", mods.Parent)
+			return "", fmt.Errorf("leaf rank %s: empty criterion_scores", mods.Parent)
 		}
 		ranks := criteria.RankLeaves(mods, leafResult.CriterionScores)
 		evidence := criteria.FormatLeafRankEvidence(registry, mods, ranks)
@@ -659,7 +570,6 @@ func (c *ChainedEvaluatorModule) Clone() core.Module {
 		signature:              c.signature,
 		scoreCriterionIDs:      c.scoreCriterionIDs,
 		scoreGenerationPrompt:  c.scoreGenerationPrompt,
-		scoreThenFeedback:      c.scoreThenFeedback,
 	}
 	if provider, ok := c.scoreBackend.(scoring.ScoreModuleProvider); ok {
 		if scoreModule := provider.ScoreModule(); scoreModule != nil {

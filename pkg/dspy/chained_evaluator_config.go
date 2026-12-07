@@ -25,9 +25,7 @@ type ChainedEvaluatorConfig struct {
 	CriterionIDs []criteria.CriterionID // Optional; used by workflows for role-to-criteria mapping. Can be nil.
 	// ScoreBackendFactory optionally replaces the LLM score step for matching roles (e.g. JEV). Nil keeps LLM scoring.
 	ScoreBackendFactory func(role evaluation.EvaluatorKey, criterionIDs []criteria.CriterionID, scorePrompt string) (scoring.Backend, error)
-	// ScoreThenFeedback runs score generation before feedback analysis (JEV rubric first, then LLM checklist from zeros). Default false.
-	ScoreThenFeedback bool
-	// ParentModifiers are host-owned parent/leaf packs. Ranked only when ScoreThenFeedback is set and the parent is below max.
+	// ParentModifiers are host-owned parent/leaf packs. Ranked after parent scoring when the parent is below max.
 	ParentModifiers []criteria.ParentModifiers
 	// LeafScoreBackendFactory builds a score backend for dinged-parent leaves. Nil skips leaf ranking.
 	LeafScoreBackendFactory func() (scoring.Backend, error)
@@ -64,12 +62,11 @@ func CreateChainedModulesFromConfig(
 			config.Persona,
 			formatter,
 			scoreBackend,
-			config.ScoreThenFeedback,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("create chained evaluator for role %q: %w", role, err)
 		}
-		if config.ScoreThenFeedback && len(config.ParentModifiers) > 0 && config.LeafScoreBackendFactory != nil {
+		if len(config.ParentModifiers) > 0 && config.LeafScoreBackendFactory != nil {
 			leafBackend, leafErr := config.LeafScoreBackendFactory()
 			if leafErr != nil {
 				return nil, fmt.Errorf("create leaf score backend for role %q: %w", role, leafErr)
