@@ -469,19 +469,26 @@ func isSelfClosingXMLTag(tag string) bool {
 	return strings.HasSuffix(t, "/")
 }
 
-// cdataCloseSuffixForBody returns the bytes to append so an unclosed CDATA section terminates
-// before the next tag or EOF. When the model emitted a truncated closer (value]]</tag>), append
-// only ">" instead of "]]>" so the body does not retain a stray "]]".
-func cdataCloseSuffixForBody(body string) string {
+// writeCDATABodyWithClose terminates an open CDATA body before the next tag or EOF.
+// When the model emitted a truncated closer (value]]</tag> or value]]]\n    </tag>), insert >
+// on the brackets and keep any trailing whitespace after the >.
+func writeCDATABodyWithClose(b *strings.Builder, body string) {
 	const fullClose = "]]>"
 	trimmed := strings.TrimRight(body, " \t\n\r")
 	if strings.HasSuffix(trimmed, fullClose) {
-		return ""
+		b.WriteString(body)
+		return
 	}
 	if strings.HasSuffix(trimmed, "]]") {
-		return ">"
+		b.WriteString(trimmed)
+		b.WriteByte('>')
+		if len(trimmed) < len(body) {
+			b.WriteString(body[len(trimmed):])
+		}
+		return
 	}
-	return fullClose
+	b.WriteString(body)
+	b.WriteString(fullClose)
 }
 
 // repairUnclosedCDATA inserts ]]> before the next </tag> (or at EOF) when the model opened
@@ -511,13 +518,11 @@ func repairUnclosedCDATA(xmlContent string) string {
 		}
 		if k >= 0 {
 			body := remaining[:k]
-			b.WriteString(body)
-			b.WriteString(cdataCloseSuffixForBody(body))
+			writeCDATABodyWithClose(&b, body)
 			remaining = remaining[k:]
 			continue
 		}
-		b.WriteString(remaining)
-		b.WriteString(cdataCloseSuffixForBody(remaining))
+		writeCDATABodyWithClose(&b, remaining)
 		remaining = ""
 	}
 	return b.String()

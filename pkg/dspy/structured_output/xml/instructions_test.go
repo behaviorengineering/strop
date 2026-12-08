@@ -262,6 +262,39 @@ func TestRepairUnclosedCDATA(t *testing.T) {
 	if gotTrunc != wantTrunc {
 		t.Fatalf("truncated ]] closer:\nwant %#v\ngot  %#v", wantTrunc, gotTrunc)
 	}
+	newlineBeforeTag := `<item><![CDATA[story_system_handles]]
+    </item>`
+	gotNL := repairUnclosedCDATA(newlineBeforeTag)
+	wantNL := `<item><![CDATA[story_system_handles]]>
+    </item>`
+	if gotNL != wantNL {
+		t.Fatalf("truncated ]] closer before newline:\nwant %#v\ngot  %#v", wantNL, gotNL)
+	}
+}
+
+func TestParseXML_Item_TruncatedCDATACloserBeforeWhitespace(t *testing.T) {
+	p := NewXMLParser()
+	sig := core.NewSignature(nil, []core.OutputField{
+		{Field: core.NewField("essay_blocks", core.WithDescription("XML array (list of items): repeat <item> under <essay_blocks>."))},
+	})
+	cfg := testXMLConfig()
+	raw := `<response>
+<essay_blocks>
+<item><![CDATA[story_system_handles]]
+    </item>
+</essay_blocks>
+</response>`
+	fields, err := p.parseXML(raw, sig, cfg)
+	if err != nil {
+		t.Fatalf("parseXML: %v", err)
+	}
+	items, ok := fields["essay_blocks"].([]interface{})
+	if !ok || len(items) != 1 {
+		t.Fatalf("expected one essay block, got %#v", fields["essay_blocks"])
+	}
+	if items[0] != "story_system_handles" {
+		t.Fatalf("expected story_system_handles, got %q", items[0])
+	}
 }
 
 func TestParseXML_ShortlistID_TruncatedCDATACloser(t *testing.T) {
