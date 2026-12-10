@@ -262,6 +262,57 @@ func (s *Session) IsStepComplete(ctx context.Context, stepID string) bool {
 	return cp.InputFingerprint == "" || cp.InputFingerprint == want
 }
 
+// SaveFailedEvidence writes a failed checkpoint with evidence output for stepID.
+// The step stays incomplete until SaveCompleteEvidence succeeds.
+func (s *Session) SaveFailedEvidence(ctx context.Context, stepID string, errMsg string, ev Evidence) error {
+	if s == nil || s.Store == nil || s.Plan == nil {
+		return fmt.Errorf("trajectory: session is not open")
+	}
+	errMsg = strings.TrimSpace(errMsg)
+	if errMsg == "" {
+		return fmt.Errorf("trajectory: failed evidence requires error message")
+	}
+	step, ok := findStep(s.Plan, stepID)
+	if !ok {
+		return fmt.Errorf("trajectory: unknown step %q", stepID)
+	}
+	raw, err := MarshalEvidence(ev)
+	if err != nil {
+		return err
+	}
+	cp, err := stepplan.NewFailedCheckpointWithOutput(s.Plan.ID, step, errMsg, raw)
+	if err != nil {
+		return fmt.Errorf("trajectory: new failed checkpoint: %w", err)
+	}
+	if err := s.Store.SaveStep(ctx, cp); err != nil {
+		return fmt.Errorf("trajectory: save step: %w", err)
+	}
+	return nil
+}
+
+// LoadFailedEvidence loads a failed checkpoint payload for stepID.
+func (s *Session) LoadFailedEvidence(ctx context.Context, stepID string) (Evidence, error) {
+	var zero Evidence
+	if s == nil || s.Store == nil || s.Plan == nil {
+		return zero, fmt.Errorf("trajectory: session is not open")
+	}
+	step, ok := findStep(s.Plan, stepID)
+	if !ok {
+		return zero, fmt.Errorf("trajectory: unknown step %q", stepID)
+	}
+	cp, err := s.Store.LoadStep(ctx, s.Plan.ID, step.EffectiveCheckpointKey())
+	if err != nil {
+		return zero, fmt.Errorf("trajectory: load step %q: %w", stepID, err)
+	}
+	if cp.Status != stepplan.StepStatusFailed {
+		return zero, fmt.Errorf("trajectory: step %q status %q", stepID, cp.Status)
+	}
+	if len(cp.Output) == 0 {
+		return zero, fmt.Errorf("trajectory: step %q failed checkpoint has no output", stepID)
+	}
+	return UnmarshalEvidence(cp.Output)
+}
+
 // SaveCompleteEvidence writes a complete checkpoint for stepID.
 func (s *Session) SaveCompleteEvidence(ctx context.Context, stepID string, ev Evidence) error {
 	if s == nil || s.Store == nil || s.Plan == nil {

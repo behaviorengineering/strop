@@ -229,6 +229,59 @@ func TestForceNewStartsFresh(t *testing.T) {
 	}
 }
 
+func TestSaveFailedEvidence_loadDoesNotComplete(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := t.TempDir()
+	id := trajectory.Identity{
+		Pipeline:          "pipeline",
+		Job:               "job",
+		EntityID:          "entity-failed-sketch",
+		Version:           1,
+		DefinitionVersion: trajectory.DefinitionVersion,
+		SourceFingerprint: "src",
+	}
+	steps := []trajectory.StepSpec{{ID: "hook", Goal: "hook"}}
+	sess, err := trajectory.Open(ctx, trajectory.OpenOptions{Root: root, ID: id, Steps: steps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := json.RawMessage(`{"hook":"better opening"}`)
+	if err := sess.SaveFailedEvidence(ctx, "hook", "actor_subject below 1.0", trajectory.Evidence{
+		Score:    7.43,
+		Feedback: "rewrite neurons",
+		Output:   draft,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if sess.IsStepComplete(ctx, "hook") {
+		t.Fatal("failed sketch must not mark step complete")
+	}
+	if _, err := sess.LoadEvidence(ctx, "hook"); err == nil {
+		t.Fatal("LoadEvidence must reject failed sketch")
+	}
+	ev, err := sess.LoadFailedEvidence(ctx, "hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Score != 7.43 {
+		t.Fatalf("score=%v", ev.Score)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(ev.Output, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["hook"] != "better opening" {
+		t.Fatalf("output=%v", got)
+	}
+	if err := sess.SaveFailedEvidence(ctx, "hook", "", trajectory.Evidence{Output: draft}); err == nil {
+		t.Fatal("empty error message must fail")
+	}
+	if err := sess.SaveFailedEvidence(ctx, "hook", "no output", trajectory.Evidence{}); err == nil {
+		t.Fatal("empty output must fail")
+	}
+}
+
 func TestEvidenceMetadataRoundTrip(t *testing.T) {
 	t.Parallel()
 	raw, err := trajectory.MarshalEvidence(trajectory.Evidence{

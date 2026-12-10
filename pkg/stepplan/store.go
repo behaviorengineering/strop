@@ -106,6 +106,15 @@ func NewFailedCheckpoint(planID string, step Step, errMsg string) (*Checkpoint, 
 	return newCheckpoint(planID, step, StepStatusFailed, nil, errMsg, nil)
 }
 
+// NewFailedCheckpointWithOutput builds a failed checkpoint that stores durable
+// evidence (for example a draft that raised the score but did not pass the gate).
+func NewFailedCheckpointWithOutput(planID string, step Step, errMsg string, output json.RawMessage) (*Checkpoint, error) {
+	if len(output) == 0 {
+		return nil, fmt.Errorf("stepplan: failed checkpoint with output requires output")
+	}
+	return newCheckpoint(planID, step, StepStatusFailed, output, errMsg, nil)
+}
+
 func newCheckpoint(planID string, step Step, status string, output json.RawMessage, errMsg string, usage *TokenUsage) (*Checkpoint, error) {
 	planID = strings.TrimSpace(planID)
 	if err := validateID(planID, "plan id"); err != nil {

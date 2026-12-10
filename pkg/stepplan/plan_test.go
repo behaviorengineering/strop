@@ -186,6 +186,44 @@ func TestFileStoreFailedCheckpointExcludedFromCompleted(t *testing.T) {
 	}
 }
 
+func TestNewFailedCheckpointWithOutput_notComplete(t *testing.T) {
+	t.Parallel()
+	store, err := NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	plan, err := NewPlan("p_fail_out", "test", []Step{
+		{ID: "s1", Goal: "one"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SavePlan(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	cp, err := NewFailedCheckpointWithOutput(plan.ID, plan.Steps[0], "jev below threshold", json.RawMessage(`{"score":7.4,"output":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cp.Status != StepStatusFailed {
+		t.Fatalf("status=%q", cp.Status)
+	}
+	if len(cp.Output) == 0 {
+		t.Fatal("expected output on failed sketch checkpoint")
+	}
+	if err := store.SaveStep(ctx, cp); err != nil {
+		t.Fatal(err)
+	}
+	completed, err := store.ListCompleted(ctx, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(completed) != 0 {
+		t.Fatalf("failed step must not count as completed: %v", completed)
+	}
+}
+
 func TestNewFileStoreRequiresRoot(t *testing.T) {
 	t.Parallel()
 	if _, err := NewFileStore(""); err == nil {
@@ -279,6 +317,7 @@ func (m *minimalStore) SaveStep(context.Context, *Checkpoint) error { return nil
 func (m *minimalStore) LoadStep(context.Context, string, string) (*Checkpoint, error) {
 	return nil, ErrNotFound
 }
+
 func (m *minimalStore) ListCompleted(context.Context, string) ([]string, error) {
 	return nil, nil
 }
