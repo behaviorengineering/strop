@@ -23,6 +23,9 @@ type Options struct {
 	APIKey      string
 	Model       string
 	Timeout     time.Duration
+	// Retry sets how System One calls retry 429s, 5xx and timeouts. Nil keeps the
+	// dspy-go default, which gives up after about 1.5 seconds.
+	Retry *typesafe.RetryPolicy
 }
 
 // jevBackend scores criteria via decide.Decide and TypeSafe System One.
@@ -158,7 +161,10 @@ func (b *jevBackend) validateChecks(checks []scoring.Check) error {
 }
 
 func newTypesafeClient(opts Options) (*typesafe.Client, error) {
-	clientOpts := make([]typesafe.ClientOption, 0, 4)
+	clientOpts := make([]typesafe.ClientOption, 0, 5)
+	if opts.Retry != nil {
+		clientOpts = append(clientOpts, typesafe.WithRetryPolicy(*opts.Retry))
+	}
 	if strings.TrimSpace(opts.APIKey) != "" {
 		clientOpts = append(clientOpts, typesafe.WithAPIKey(strings.TrimSpace(opts.APIKey)))
 	}
