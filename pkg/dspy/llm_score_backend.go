@@ -38,6 +38,9 @@ func (b *llmScoreBackend) Generate(ctx context.Context, req scoring.ScoreRequest
 	if req.Feedback == "" {
 		return scoring.ScoreResult{}, fmt.Errorf("feedback is required for score generation")
 	}
+	if len(req.Checks) > 0 {
+		return scoring.ScoreResult{}, fmt.Errorf("LLM score backend does not answer checks")
+	}
 
 	scoreInputs := make(map[string]interface{})
 	if req.GeneratorInput != nil {

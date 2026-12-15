@@ -31,6 +31,9 @@ type jevBackend struct {
 	client       decide.SystemOneClient
 	criterionIDs []criteria.CriterionID
 	maxPoints    map[criteria.CriterionID]float64
+	levels       map[criteria.CriterionID][]decide.ScoreLevel
+	scoreFields  []core.OutputField
+	instruction  string
 	opts         Options
 }
 
@@ -60,9 +63,9 @@ func NewBackend(client decide.SystemOneClient, criterionIDs []criteria.Criterion
 	}
 
 	registry := criteria.DefaultRegistry()
-	decideOutputs := make([]decide.Output, 0, len(criterionIDs))
 	outputFields := make([]core.OutputField, 0, len(criterionIDs))
 	maxPoints := make(map[criteria.CriterionID]float64, len(criterionIDs))
+	levels := make(map[criteria.CriterionID][]decide.ScoreLevel, len(criterionIDs))
 	for _, id := range criterionIDs {
 		name := string(id)
 		crit, err := registry.Get(id)
@@ -73,8 +76,7 @@ func NewBackend(client decide.SystemOneClient, criterionIDs []criteria.Criterion
 			crit.MaxPoints = 2
 		}
 		maxPoints[id] = crit.MaxPoints
-		levels := scoreLevelsForCriterion(crit, opts.Rubric[id], opts.ScorePrompt)
-		decideOutputs = append(decideOutputs, decide.Score(name, levels...))
+		levels[id] = scoreLevelsForCriterion(crit, opts.Rubric[id], opts.ScorePrompt)
 		outputFields = append(outputFields, core.OutputField{
 			Field: core.NewField(name, core.WithNoPrefix(), core.WithDescription(crit.Name)),
 		})
@@ -85,28 +87,74 @@ func NewBackend(client decide.SystemOneClient, criterionIDs []criteria.Criterion
 		instruction = "Score each criterion using the feedback checklist and generator output. Use each criterion's rubric anchors."
 	}
 
+	b := &jevBackend{
+		client:       client,
+		criterionIDs: append([]criteria.CriterionID(nil), criterionIDs...),
+		maxPoints:    maxPoints,
+		levels:       levels,
+		scoreFields:  outputFields,
+		instruction:  instruction,
+		opts:         opts,
+	}
+	module, err := b.newModule(nil)
+	if err != nil {
+		return nil, err
+	}
+	b.module = module
+	return b, nil
+}
+
+// newModule builds a decide module that asks every criterion score and one
+// yes or no question per check, all in one System One request.
+func (b *jevBackend) newModule(checks []scoring.Check) (*decide.Decide, error) {
+	outputs := make([]decide.Output, 0, len(b.criterionIDs)+len(checks))
+	fields := make([]core.OutputField, 0, len(b.criterionIDs)+len(checks))
+	for _, id := range b.criterionIDs {
+		outputs = append(outputs, decide.Score(string(id), b.levels[id]...))
+	}
+	fields = append(fields, b.scoreFields...)
+	for _, check := range checks {
+		outputs = append(outputs, decide.Noul(check.Name))
+		fields = append(fields, core.OutputField{
+			Field: core.NewField(check.Name, core.WithNoPrefix(), core.WithDescription(check.Question)),
+		})
+	}
 	signature := core.NewSignature(
 		[]core.InputField{
 			{Field: core.NewField("generator_input", core.WithNoPrefix(), core.WithDescription("What the generator received"))},
 			{Field: core.NewField("generator_output", core.WithNoPrefix(), core.WithDescription("What the generator produced"))},
 			{Field: core.NewField("feedback", core.WithNoPrefix(), core.WithDescription("Checklist feedback from feedback analysis"))},
 		},
-		outputFields,
-	).WithInstruction(instruction)
+		fields,
+	).WithInstruction(b.instruction)
 
-	module, err := decide.New(client, signature, decideOutputs...)
+	module, err := decide.New(b.client, signature, outputs...)
 	if err != nil {
 		return nil, fmt.Errorf("jev: decide module: %w", err)
 	}
-	module = module.WithName("JEV Score Generation")
+	return module.WithName("JEV Score Generation"), nil
+}
 
-	return &jevBackend{
-		module:       module,
-		client:       client,
-		criterionIDs: append([]criteria.CriterionID(nil), criterionIDs...),
-		maxPoints:    maxPoints,
-		opts:         opts,
-	}, nil
+// validateChecks rejects a check with no name or question, a repeated name,
+// or a name that collides with a criterion ID.
+func (b *jevBackend) validateChecks(checks []scoring.Check) error {
+	seen := make(map[string]struct{}, len(b.criterionIDs)+len(checks))
+	for _, id := range b.criterionIDs {
+		seen[string(id)] = struct{}{}
+	}
+	for _, check := range checks {
+		if strings.TrimSpace(check.Name) == "" {
+			return fmt.Errorf("jev: check name is required")
+		}
+		if strings.TrimSpace(check.Question) == "" {
+			return fmt.Errorf("jev: check %q needs a question", check.Name)
+		}
+		if _, dup := seen[check.Name]; dup {
+			return fmt.Errorf("jev: check name %q repeats a criterion or another check", check.Name)
+		}
+		seen[check.Name] = struct{}{}
+	}
+	return nil
 }
 
 func newTypesafeClient(opts Options) (*typesafe.Client, error) {
@@ -140,7 +188,19 @@ func (b *jevBackend) Generate(ctx context.Context, req scoring.ScoreRequest, _ .
 		"feedback":         req.Feedback,
 	}
 
-	result, err := b.module.ProcessDecision(ctx, inputs)
+	module := b.module
+	if len(req.Checks) > 0 {
+		if err := b.validateChecks(req.Checks); err != nil {
+			return scoring.ScoreResult{}, err
+		}
+		m, err := b.newModule(req.Checks)
+		if err != nil {
+			return scoring.ScoreResult{}, err
+		}
+		module = m
+	}
+
+	result, err := module.ProcessDecision(ctx, inputs)
 	if err != nil {
 		return scoring.ScoreResult{}, fmt.Errorf("jev: %w", err)
 	}
@@ -164,10 +224,30 @@ func (b *jevBackend) Generate(ctx context.Context, req scoring.ScoreRequest, _ .
 
 	ack := "JEV score backend (typesafe/decide): " + strings.Join(ackParts, ", ")
 
+	checks, err := checkAnswers(result, req.Checks)
+	if err != nil {
+		return scoring.ScoreResult{}, err
+	}
 	return scoring.ScoreResult{
 		CriterionScores: scores,
 		DirectivesAck:   ack,
+		Checks:          checks,
 	}, nil
+}
+
+func checkAnswers(result *decide.Result, checks []scoring.Check) (map[string]scoring.CheckAnswer, error) {
+	if len(checks) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]scoring.CheckAnswer, len(checks))
+	for _, check := range checks {
+		decision, ok := decide.Get[decide.NoulDecision](result, check.Name)
+		if !ok {
+			return nil, fmt.Errorf("jev: missing answer for check %q", check.Name)
+		}
+		out[check.Name] = scoring.CheckAnswer{Value: decision.Value, Probability: decision.Probability}
+	}
+	return out, nil
 }
 
 func marshalInput(value map[string]any) string {
