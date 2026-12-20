@@ -30,6 +30,77 @@ func TestRepairUnclosedElementTags_LeavesCompleteDocumentUnchanged(t *testing.T)
 	}
 }
 
+func TestRepairUnclosedElementTags_IgnoresTagsInsideCDATA(t *testing.T) {
+	in := `<response>
+  <directives_ack>
+  <![CDATA[ack]]>
+  </directives_ack>
+  <updated_context>
+  <![CDATA[
+- Output format: Raw XML only; use <response> with lowercase <directives_ack> then <updated_context>; no extra text.
+  ]]>
+  </updated_context>
+</response>`
+	if got := repairUnclosedElementTags(in); got != in {
+		t.Fatalf("CDATA text tags must not inject closers:\nwant %q\ngot  %q", in, got)
+	}
+}
+
+func TestRepairUnclosedCDATA_KeepsCloserWhenBodyMentionsEndTag(t *testing.T) {
+	in := `<updated_context><![CDATA[
+- XML: end with </response>
+]]></updated_context>`
+	if got := repairUnclosedCDATA(in); got != in {
+		t.Fatalf("body </tag> must not close CDATA early:\nwant %q\ngot  %q", in, got)
+	}
+}
+
+func TestSplitEmbeddedCDATAClosers_RewritesAccidentalCloser(t *testing.T) {
+	in := `<updated_context><![CDATA[
+- CDATA: do not include ]]> inside field content.
+- Meaning: leave the bad behind.
+]]></updated_context>`
+	got := splitEmbeddedCDATAClosers(in)
+	if !strings.Contains(got, "]]]]><![CDATA[>") {
+		t.Fatalf("expected split closer, got:\n%s", got)
+	}
+	if strings.Count(got, "]]>") != 2 {
+		t.Fatalf("expected one split plus the real closer, got:\n%s", got)
+	}
+}
+
+func TestParseXML_CDATABodyWithTagsAndCloserText(t *testing.T) {
+	p := NewXMLParser()
+	sig := core.NewSignature(nil, []core.OutputField{
+		{Field: core.NewField("directives_ack", core.WithDescription("ack"))},
+		{Field: core.NewField("updated_context", core.WithDescription("notes"))},
+	})
+	raw := `<response>
+  <directives_ack><![CDATA[ack]]></directives_ack>
+  <updated_context><![CDATA[
+- Output: use <response> with <directives_ack> then <updated_context>.
+- CDATA: do not include ]]> inside field content.
+- Meaning: Old year that is leaving, may it take the bad things with it.
+]]></updated_context>
+</response>`
+	got, err := p.ParseOutputs(context.Background(), map[string]any{"response": raw}, sig, XMLConfig{
+		StrictParsing: true,
+		MaxSize:       1024 * 1024,
+		MaxDepth:      15,
+		ParseTimeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	ctxText, _ := got["updated_context"].(string)
+	if !strings.Contains(ctxText, "do not include ]]> inside field content") {
+		t.Fatalf("updated_context lost the closer text: %q", ctxText)
+	}
+	if !strings.Contains(ctxText, "<response>") {
+		t.Fatalf("updated_context lost the tag text: %q", ctxText)
+	}
+}
+
 func TestRepairUnclosedElementTags_ClosesOpenFieldsBeforeResponseEnd(t *testing.T) {
 	in := `<response>
 <directives_ack><![CDATA[ack]]></directives_ack>

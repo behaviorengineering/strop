@@ -443,7 +443,8 @@ func openTagStackBeforeResponseClose(xmlContent string) []string {
 
 func openTagStack(xmlContent string) []string {
 	var stack []string
-	for _, m := range xmlTagTokenRe.FindAllStringSubmatch(xmlContent, -1) {
+	// Tags written as text inside CDATA are data, not open elements.
+	for _, m := range xmlTagTokenRe.FindAllStringSubmatch(xmlOutsideCDATA(xmlContent), -1) {
 		full := m[0]
 		name := m[1]
 		if strings.HasPrefix(full, "</") {
@@ -491,8 +492,73 @@ func writeCDATABodyWithClose(b *strings.Builder, body string) {
 	b.WriteString(fullClose)
 }
 
+// xmlOutsideCDATA drops CDATA bodies so tag scans ignore markup written as field text.
+func xmlOutsideCDATA(xmlContent string) string {
+	const open = "<![CDATA["
+	const close = "]]>"
+	if xmlContent == "" || !strings.Contains(xmlContent, open) {
+		return xmlContent
+	}
+	var b strings.Builder
+	remaining := xmlContent
+	for {
+		i := strings.Index(remaining, open)
+		if i < 0 {
+			b.WriteString(remaining)
+			return b.String()
+		}
+		b.WriteString(remaining[:i])
+		remaining = remaining[i+len(open):]
+		j := strings.Index(remaining, close)
+		if j < 0 {
+			return b.String()
+		}
+		remaining = remaining[j+len(close):]
+	}
+}
+
+// splitEmbeddedCDATAClosers rewrites ]]> that appears as field text inside CDATA.
+// XML ends a CDATA section at the first ]]>, so an accidental closer is split into
+// ]]]]><![CDATA[>. A closer followed by whitespace and </tag> stays the section end.
+func splitEmbeddedCDATAClosers(xmlContent string) string {
+	const open = "<![CDATA["
+	const close = "]]>"
+	if xmlContent == "" || !strings.Contains(xmlContent, open) || !strings.Contains(xmlContent, close) {
+		return xmlContent
+	}
+	var b strings.Builder
+	remaining := xmlContent
+	for {
+		i := strings.Index(remaining, open)
+		if i < 0 {
+			b.WriteString(remaining)
+			return b.String()
+		}
+		b.WriteString(remaining[:i+len(open)])
+		remaining = remaining[i+len(open):]
+		for {
+			j := strings.Index(remaining, close)
+			if j < 0 {
+				b.WriteString(remaining)
+				return b.String()
+			}
+			after := remaining[j+len(close):]
+			trimmed := strings.TrimLeft(after, " \t\r\n")
+			if trimmed == "" || strings.HasPrefix(trimmed, "</") {
+				b.WriteString(remaining[:j+len(close)])
+				remaining = after
+				break
+			}
+			b.WriteString(remaining[:j])
+			b.WriteString("]]]]><![CDATA[>")
+			remaining = after
+		}
+	}
+}
+
 // repairUnclosedCDATA inserts ]]> before the next </tag> (or at EOF) when the model opened
 // <![CDATA[ but omitted the closer. This is common on numeric score leaves.
+// A ]]> already present ends the section even when </tag> text appears earlier inside the body.
 func repairUnclosedCDATA(xmlContent string) string {
 	const open = "<![CDATA["
 	const close = "]]>"
@@ -510,12 +576,12 @@ func repairUnclosedCDATA(xmlContent string) string {
 		b.WriteString(remaining[:i+len(open)])
 		remaining = remaining[i+len(open):]
 		j := strings.Index(remaining, close)
-		k := strings.Index(remaining, "</")
-		if j >= 0 && (k < 0 || j < k) {
+		if j >= 0 {
 			b.WriteString(remaining[:j+len(close)])
 			remaining = remaining[j+len(close):]
 			continue
 		}
+		k := strings.Index(remaining, "</")
 		if k >= 0 {
 			body := remaining[:k]
 			writeCDATABodyWithClose(&b, body)
@@ -1064,6 +1130,8 @@ func (p *XMLParser) parseXML(responseText string, signature core.Signature, conf
 
 	// Pre-process XML to escape common unescaped entities from LLM output.
 	xmlContent = p.escapeXMLEntities(xmlContent)
+	// ]]> inside CDATA text would end the section early; split those before repair.
+	xmlContent = splitEmbeddedCDATAClosers(xmlContent)
 	// Close CDATA sections the model opened but forgot to terminate before </tag>.
 	xmlContent = repairUnclosedCDATA(xmlContent)
 	if config.StrictParsing && !strings.Contains(strings.ToLower(xmlContent), "</response>") {
