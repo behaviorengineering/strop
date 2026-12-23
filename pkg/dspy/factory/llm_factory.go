@@ -202,6 +202,11 @@ func (f *LLMFactory) CreateLLM(ctx context.Context, provider stropdspy.ProviderC
 		}
 	}
 
+	// Answer stream requests with one whole completion when the provider's stream cannot be read.
+	if provider.NoStream {
+		llmInstance = NewWholeAnswerLLM(llmInstance)
+	}
+
 	// Wrap with logging decorator to ensure model ID is set in ExecutionState.
 	if f.logger != nil {
 		llmInstance = newLoggingModelContextDecorator(llmInstance, string(modelID), f.logger)

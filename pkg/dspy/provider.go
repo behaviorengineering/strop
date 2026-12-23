@@ -23,8 +23,12 @@ type ProviderConfig struct {
 	MaxContextTokens int
 	MaxOutputTokens  int
 	Thinking         bool
-	Grounding        *GroundingConfig
-	ExtraBody        map[string]any
+	// NoStream answers stream requests with one whole completion. Set it for a
+	// provider whose stream the client cannot read, such as one whose chunk ID
+	// changes partway through the answer.
+	NoStream  bool
+	Grounding *GroundingConfig
+	ExtraBody map[string]any
 }
 
 // GetTimeout returns the per-attempt HTTP/LLM timeout.
