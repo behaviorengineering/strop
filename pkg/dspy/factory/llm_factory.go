@@ -84,8 +84,8 @@ func (f *LLMFactory) CreateLLM(ctx context.Context, provider stropdspy.ProviderC
 	if apiSchema == apiSchemaSystemOne {
 		return nil, fmt.Errorf("api_schema %q is not supported for chat LLM creation; use JEV score backend instead", apiSchemaSystemOne)
 	}
-	if provider.Thinking && apiSchema != apiSchemaOpenAI {
-		return nil, fmt.Errorf("thinking mode currently requires an OpenAI-compatible provider")
+	if err := checkRequestSettings(provider); err != nil {
+		return nil, err
 	}
 
 	// Resolve provider timeout (defaults to module timeout if not set).
@@ -122,32 +122,16 @@ func (f *LLMFactory) CreateLLM(ctx context.Context, provider stropdspy.ProviderC
 		providerConfig.Endpoint.TimeoutSec = int(providerTimeout.Seconds())
 	}
 
+	client, err := f.newHTTPClient(provider, providerTimeout)
+	if err != nil {
+		return nil, err
+	}
+	providerConfig.Params = map[string]any{paramHTTPClient: client}
+
 	llmInstance, err := registry.CreateLLMWithConfig(ctx, providerConfig, modelID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create LLM with API schema %s: %w", apiSchema, err)
 	}
-	if provider.Thinking {
-		httpLLM, ok := llmInstance.(httpClientGetter)
-		if !ok {
-			return nil, fmt.Errorf("LLM does not expose an HTTP client")
-		}
-		if err := configureThinkingTransport(httpLLM); err != nil {
-			return nil, fmt.Errorf("failed to configure thinking mode: %w", err)
-		}
-	}
-	if len(provider.ExtraBody) > 0 {
-		if apiSchema != apiSchemaOpenAI {
-			return nil, fmt.Errorf("extra_body currently requires an OpenAI-compatible provider")
-		}
-		httpLLM, ok := llmInstance.(httpClientGetter)
-		if !ok {
-			return nil, fmt.Errorf("LLM does not expose an HTTP client")
-		}
-		if err := configureExtraBodyTransport(httpLLM, provider.ExtraBody); err != nil {
-			return nil, fmt.Errorf("failed to configure extra_body: %w", err)
-		}
-	}
-	f.instrumentLLMHTTPClient(llmInstance)
 
 	// llmInstance = core.NewModelContextDecorator(llmInstance) // ❌ DISABLED - causes empty modelID overwrite.
 
@@ -229,24 +213,6 @@ func (f *LLMFactory) CreateLLM(ctx context.Context, provider stropdspy.ProviderC
 
 type httpClientGetter interface {
 	GetHTTPClient() *http.Client
-}
-
-func (f *LLMFactory) instrumentLLMHTTPClient(llm core.LLM) {
-	if f == nil {
-		return
-	}
-	getter, ok := llm.(httpClientGetter)
-	if !ok {
-		return
-	}
-	client := getter.GetHTTPClient()
-	if client == nil {
-		return
-	}
-	instrumentClientRetryOnce(client, f.retryConfig)
-	if f.instrumentHTTP != nil {
-		f.instrumentHTTP(client)
-	}
 }
 
 func providerNameForTrace(apiSchema, baseURL string) string {

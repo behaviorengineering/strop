@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/XiaoConstantine/dspy-go/pkg/interceptors"
@@ -48,38 +47,31 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The last failure is returned as it came, so the caller still sees the
+	// server's status and message.
 	policy := retrypolicy.NewBuilder[*http.Response]().
-		HandleIf(func(_ *http.Response, err error) bool {
-			if err != nil {
-				return true
+		HandleIf(func(resp *http.Response, err error) bool {
+			return err != nil || (resp != nil && retryableStatus(resp.StatusCode))
+		}).
+		OnRetry(func(e failsafe.ExecutionEvent[*http.Response]) {
+			if resp := e.LastResult(); resp != nil {
+				_ = resp.Body.Close()
 			}
-			return false
 		}).
 		WithMaxAttempts(t.attempts).
 		WithDelay(t.delay).
+		ReturnLastFailure().
 		Build()
 	return failsafe.With(policy).
 		WithContext(req.Context()).
 		Get(func() (*http.Response, error) {
-			cloned := cloneRequest(req, body)
-			resp, err := t.base.RoundTrip(cloned)
-			if err != nil {
-				return nil, err
-			}
-			if resp.StatusCode == 429 || resp.StatusCode >= 500 {
-				_ = resp.Body.Close()
-				return nil, &retryableHTTPStatus{code: resp.StatusCode}
-			}
-			return resp, nil
+			return t.base.RoundTrip(cloneRequest(req, body))
 		})
 }
 
-type retryableHTTPStatus struct {
-	code int
-}
-
-func (e *retryableHTTPStatus) Error() string {
-	return "retryable http status: " + http.StatusText(e.code)
+// retryableStatus reports whether a status is worth another attempt.
+func retryableStatus(code int) bool {
+	return code == http.StatusTooManyRequests || code >= http.StatusInternalServerError
 }
 
 func readAndCloneBody(req *http.Request) ([]byte, error) {
@@ -103,20 +95,4 @@ func cloneRequest(req *http.Request, body []byte) *http.Request {
 		}
 	}
 	return cloned
-}
-
-var retryWrapMu sync.Mutex
-var wrappedClients = make(map[*http.Client]bool)
-
-func instrumentClientRetryOnce(client *http.Client, cfg *interceptors.RetryConfig) {
-	if client == nil {
-		return
-	}
-	retryWrapMu.Lock()
-	defer retryWrapMu.Unlock()
-	if wrappedClients[client] {
-		return
-	}
-	wrapHTTPClientRetry(client, cfg)
-	wrappedClients[client] = true
 }
