@@ -13,22 +13,6 @@ type extraBodyRoundTripper struct {
 	extra map[string]any
 }
 
-func configureExtraBodyTransport(llm httpClientGetter, extra map[string]any) error {
-	if len(extra) == 0 {
-		return nil
-	}
-	client, err := httpClientOf(llm)
-	if err != nil {
-		return err
-	}
-	cloned, err := cloneJSONMap(extra)
-	if err != nil {
-		return fmt.Errorf("clone extra_body: %w", err)
-	}
-	client.Transport = extraBodyRoundTripper{base: client.Transport, extra: cloned}
-	return nil
-}
-
 func (t extraBodyRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if len(t.extra) == 0 {
 		if req == nil {
