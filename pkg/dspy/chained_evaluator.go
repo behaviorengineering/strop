@@ -293,7 +293,7 @@ func createChainedEvaluatorModule(
 	if scoreBackend == nil {
 		scoreInstruction := scoreGenerationPrompt
 		if persona != "" {
-			scoreInstruction = persona + "\n\n" + scoreInstruction
+			scoreInstruction = persona + "\n" + ScoreAlignmentInstruction + "\n\n" + scoreInstruction
 		}
 		scoreGenerationInputs := make([]core.InputField, len(signature.Inputs))
 		copy(scoreGenerationInputs, signature.Inputs)
