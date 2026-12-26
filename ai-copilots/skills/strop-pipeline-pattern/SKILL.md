@@ -82,6 +82,23 @@ Do not put timestamps, piece ids, notes, feedback, or version in the instruction
 
 **AI cadence (reader-facing prose):** Jobs that emit human-readable explanatory prose (essay composition/polish, claims thoughts, video TL;DW, newsletter-like jobs) MUST attach `strop/evaluation/aicadence` via `dspy.AppendAICadenceEvaluator` and prefer a **cheap** model for that role through `CreateChainedEvaluatorsFromConfig` `roleProviders` — the same class of MUST as wiring `RetryModuleInterceptor`. Score only `no_aphorism_stack`. Do **not** copy cadence prompts into each `{job}_modules.go`. Do **not** attach on vernacular-aphorism jobs (sayings fluff/ideation) or structural extractors (chapters/speakers). Optional Go belt: `aicadence.HeuristicFeedback` plus product phrase banks.
 
+**CONSTRAINT:** A check that decides what generated prose means MUST be a criterion on the chained evaluator. A check that counts words, matches an id, or requires a label MUST stay in Go. MUST NOT abort a job or cap its score from a substring or regex over generated prose before `Evaluate`. The optional AI cadence Go belt in this section is the only Go prose heuristic this skill allows.
+
+- Enforcement: before adding a Go reject or score cap, name the sentence meaning it reads. If it reads meaning, add or reuse a `CriterionID` on that job's evaluator and do not add the Go gate.
+- Violation: STOP, move the judgment onto a criterion, delete the prose substring gate, leave shape checks in Go.
+
+CORRECT:
+```text
+Exclude line "any claim that the topic has already been shown" is scored by a criterion that asks whether the line drops the selected topic.
+A candidate id outside the catalog is rejected in Go.
+```
+
+PROHIBITED:
+```text
+strings.Contains(excludeLine, topicTitle) returns an error before Evaluate.
+The evaluator is asked whether a candidate id string equals a catalog id.
+```
+
 **Envelope vs inner keys:** `EvaluateWorkflow` builds `generator_input` / `generator_output` containers. Inner keys are **per job** — prompts and Go maps MUST agree.
 
 | Item | Location (strop) |
