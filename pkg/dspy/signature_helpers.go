@@ -119,13 +119,14 @@ TOKEN EFFICIENCY:
 - The full evaluator checklist ([✓]/[ ] lines, actionable items) MUST appear inside <feedback> only. <feedback> must never be empty—use at least one line (e.g. "[✓] All criteria met." if nothing fails).
 - <directives_ack> is structured attention only (brief instructions → objectives → plan → attention check). Do NOT put the checklist only in <directives_ack> and leave <feedback> empty.
 - NEVER use angle brackets (< or >) inside <directives_ack> text — they break XML parsing. Reference fields as plain names (description, tldr, original_text), not as <description> or <original>.
-- Downstream score generation reads <feedback>; empty <feedback> invalidates the run.`,
+- Another step sets the scores after it reads <feedback>; empty <feedback> invalidates the run.
+- NEVER write a score, points or a rating in <feedback>. When a rule names a score, use it only to decide between [✓] and [ ].`,
 
 	ChainedEvaluatorRationaleCap: `
 === EVALUATOR DIRECTIVES_ACK CAP (MANDATORY) ===
 - <directives_ack> must stay short (prefer under ~120 words) — never hundreds of rubric walkthrough items.
 - Never use angle brackets (< or >) inside <directives_ack>; reference fields as plain names only.
-- Put findings and the [✓]/[ ] checklist in <feedback> (or scores in <criterion_scores>), not in <directives_ack>.`,
+- Put your answer in the task field, not in <directives_ack>.`,
 
 	LLMWriting: `WRITING STYLE REQUIREMENTS FOR LLM-CONSUMED OUTPUT (CRITICAL):
 
@@ -147,8 +148,7 @@ LANGUAGE STYLE:
 FEEDBACK STRUCTURE REQUIREMENTS:
 - FEEDBACK CHECKLIST: Use exact format [✓] for fixed items, [ ] for pending items
 - CONSTRAINTS: Format as "MUST follow [rule]" with concrete examples
-- ACTIONABLE STEPS: Number each step, include specific examples from generator_output
-- SCORE BREAKDOWN: Format as "{component}: {points}/2 - [explanation]"`,
+- ACTIONABLE STEPS: Number each step, include specific examples from generator_output`,
 
 	HumanWriting: `WRITING STYLE REQUIREMENTS (CRITICAL):
 
