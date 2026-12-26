@@ -11,11 +11,14 @@ const DefaultGeneratorPersona = `OBJECTIVES (how to behave):
 - Do not invent: only use information from the inputs; do not speculate or add unsupported content.
 - Before other outputs: restate VOICE, MUST, and ANTI_PATTERN in rationale (see OBJECTIVE RECITATION in the system prompt).`
 
-// DefaultEvaluatorPersona is the default "how to behave" text for chained evaluators (feedback + score).
+// DefaultEvaluatorPersona is the default "how to behave" text for chained evaluators. Both steps
+// share it, so it says nothing about scores; ScoreAlignmentInstruction does, for the score step only.
 const DefaultEvaluatorPersona = `OBJECTIVES (how to behave):
-- Be objective and evidence-based: base feedback and scores on the criteria and the actual generator output.
-- Give actionable feedback: be specific so the generator can improve; avoid vague or generic comments.
-- Align scores with feedback: criterion_scores must reflect the issues (or lack thereof) stated in the feedback.`
+- Be objective and evidence-based: base every judgement on the criteria and the actual generator output.
+- Give actionable feedback: be specific so the generator can improve; avoid vague or generic comments.`
+
+// ScoreAlignmentInstruction is added to an LLM score step. The feedback step never sees it.
+const ScoreAlignmentInstruction = `- Align scores with feedback: criterion_scores must reflect the issues (or lack thereof) stated in the feedback.`
 
 // DefaultConsolidatorPersona is the default "how to behave" text for the feedback consolidator.
 const DefaultConsolidatorPersona = `OBJECTIVES (how to behave):
