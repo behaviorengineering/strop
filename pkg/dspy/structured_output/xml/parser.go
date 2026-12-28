@@ -1702,6 +1702,12 @@ func isMapField(field core.OutputField) bool {
 	return false
 }
 
+// IsTextField reports whether the default parser reads a field as plain text, not
+// as a list or a map. The parser decides this from the field's name and description.
+func IsTextField(field core.OutputField) bool {
+	return !isMapField(field) && !isArrayField(field, XMLConfig{})
+}
+
 // defaultNewlineJoinedArrayField is always treated as repeated XML children coerced to one newline-joined string.
 // Add more names via XMLConfig.ExtraArrayFieldsAsNewlineString / structured_output.Config.
 const defaultNewlineJoinedArrayField = "usage_situations"

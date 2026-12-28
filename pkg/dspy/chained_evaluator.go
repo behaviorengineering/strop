@@ -7,6 +7,7 @@ import (
 
 	dspymodules "github.com/behaviorengineering/strop/pkg/dspy/modules"
 	"github.com/behaviorengineering/strop/pkg/evaluation/criteria"
+	"github.com/behaviorengineering/strop/pkg/evaluation/faults"
 	"github.com/behaviorengineering/strop/pkg/evaluation/scoring"
 	"github.com/behaviorengineering/strop/pkg/streaming"
 
@@ -222,6 +223,19 @@ type ChainedEvaluatorModule struct {
 	signature              core.Signature
 	scoreCriterionIDs      []criteria.CriterionID
 	scoreGenerationPrompt  string
+	stages                 []EvaluatorStage
+	faultJudges            []faults.Judge
+}
+
+// chainedEvaluatorSpec is everything one chained evaluator is built from.
+type chainedEvaluatorSpec struct {
+	signature       core.Signature
+	roleName        string
+	prompts         ChainedEvaluatorRolePrompts
+	persona         string
+	formatSignature EvaluatorSignatureFormatter
+	scoreBackend    scoring.Backend
+	faultJudges     []faults.Judge
 }
 
 // CreateChainedEvaluatorModule creates a chained evaluator (feedback analysis -> score generation).
@@ -235,7 +249,7 @@ func CreateChainedEvaluatorModule(
 	persona string,
 	formatSignature EvaluatorSignatureFormatter,
 ) (*ChainedEvaluatorModule, error) {
-	return createChainedEvaluatorModule(signature, roleName, feedbackAnalysisPrompt, scoreGenerationPrompt, persona, formatSignature, nil)
+	return CreateChainedEvaluatorModuleWithScoreBackend(signature, roleName, feedbackAnalysisPrompt, scoreGenerationPrompt, persona, formatSignature, nil)
 }
 
 // CreateChainedEvaluatorModuleWithScoreBackend is like CreateChainedEvaluatorModule but injects a custom score backend (e.g. JEV).
@@ -249,46 +263,82 @@ func CreateChainedEvaluatorModuleWithScoreBackend(
 	formatSignature EvaluatorSignatureFormatter,
 	scoreBackend scoring.Backend,
 ) (*ChainedEvaluatorModule, error) {
-	return createChainedEvaluatorModule(signature, roleName, feedbackAnalysisPrompt, scoreGenerationPrompt, persona, formatSignature, scoreBackend)
+	return createChainedEvaluatorModule(chainedEvaluatorSpec{
+		signature: signature,
+		roleName:  roleName,
+		prompts: ChainedEvaluatorRolePrompts{
+			FeedbackAnalysisPrompt: feedbackAnalysisPrompt,
+			ScoreGenerationPrompt:  scoreGenerationPrompt,
+		},
+		persona:         persona,
+		formatSignature: formatSignature,
+		scoreBackend:    scoreBackend,
+	})
 }
 
-func createChainedEvaluatorModule(
-	signature core.Signature,
-	roleName string,
-	feedbackAnalysisPrompt string,
-	scoreGenerationPrompt string,
-	persona string,
-	formatSignature EvaluatorSignatureFormatter,
-	scoreBackend scoring.Backend,
-) (*ChainedEvaluatorModule, error) {
+// feedbackAnalysisOutput returns the fields the finding call answers in, and the
+// closing instruction for them. An evaluator with no stages writes one feedback field.
+func feedbackAnalysisOutput(prompts ChainedEvaluatorRolePrompts, criterionIDs []criteria.CriterionID, inputs []core.InputField) ([]core.OutputField, string, error) {
+	if len(prompts.Stages) == 0 {
+		if prompts.FaultsTask != "" {
+			return nil, "", fmt.Errorf("FaultsTask needs at least one stage")
+		}
+		return []core.OutputField{
+			{Field: NewOutputField(FieldFeedback, core.WithDescription("Checklist-based feedback. Always provide at least one line: if issues are found list them; if none, write a brief positive summary (e.g. '[✓] All criteria met.'). Never leave this field empty."))},
+		}, SharedInstructions.ChainedFeedbackAnalysisOutputSplit, nil
+	}
+	if err := validateStages(prompts.Stages, inputs); err != nil {
+		return nil, "", err
+	}
+	if len(criterionIDs) == 0 {
+		return nil, "", fmt.Errorf("a staged evaluator needs criterion IDs in the score prompt's CRITERION ID MAPPING")
+	}
+	instruction, err := renderStagesInstruction(prompts.Stages, prompts.FaultsTask, criterionIDs)
+	if err != nil {
+		return nil, "", err
+	}
+	return stageOutputFields(prompts.Stages), instruction, nil
+}
+
+func createChainedEvaluatorModule(spec chainedEvaluatorSpec) (*ChainedEvaluatorModule, error) {
+	signature, roleName, persona := spec.signature, spec.roleName, spec.persona
+	formatSignature, scoreBackend := spec.formatSignature, spec.scoreBackend
+	scoreGenerationPrompt := spec.prompts.ScoreGenerationPrompt
+	scoreCriterionIDs := criteria.ParseCriterionIDsFromMappingPrompt(scoreGenerationPrompt)
+	if len(spec.faultJudges) > 0 && len(spec.prompts.Stages) == 0 {
+		return nil, fmt.Errorf("fault judges need an evaluator with stages, because only stages end in a list of faults")
+	}
+	for i, judge := range spec.faultJudges {
+		if judge == nil {
+			return nil, fmt.Errorf("fault judge %d is nil", i+1)
+		}
+	}
+	findingFields, closingInstruction, err := feedbackAnalysisOutput(spec.prompts, scoreCriterionIDs, signature.Inputs)
+	if err != nil {
+		return nil, err
+	}
+
 	evalField := func(name, desc string) core.Field {
 		return core.NewField(name, core.WithNoPrefix(), core.WithDescription(desc))
 	}
 
-	feedbackInstruction := feedbackAnalysisPrompt
+	feedbackInstruction := spec.prompts.FeedbackAnalysisPrompt
 	if persona != "" {
 		feedbackInstruction = persona + "\n\n" + feedbackInstruction
 	}
-	// Feedback analysis: same inputs; task output is feedback only. DirectivesCoT prepends directives_ack
+	// Feedback analysis: same inputs; task output is feedback, or the stages and faults. DirectivesCoT prepends directives_ack
 	// (no separate rationale — that duplicated reasoning and broke XML with missing feedback/directives_ack).
-	feedbackAnalysisSignature := core.NewSignature(
-		signature.Inputs,
-		[]core.OutputField{
-			{Field: evalField("feedback", "Checklist-based feedback. Always provide at least one line: if issues are found list them; if none, write a brief positive summary (e.g. '[✓] All criteria met.'). Never leave this field empty.")},
-		},
-	)
+	feedbackAnalysisSignature := core.NewSignature(signature.Inputs, findingFields)
 	feedbackAnalysisSignature = feedbackAnalysisSignature.WithInstruction(feedbackInstruction)
 	feedbackAnalysisSignature = WithXMLFormatting(feedbackAnalysisSignature)
 	if formatSignature != nil {
 		feedbackAnalysisSignature = formatSignature(feedbackAnalysisSignature)
 	}
 	feedbackAnalysisSignature = feedbackAnalysisSignature.WithInstruction(
-		feedbackAnalysisSignature.Instruction + SharedInstructions.ChainedFeedbackAnalysisOutputSplit + SharedInstructions.ChainedEvaluatorRationaleCap,
+		feedbackAnalysisSignature.Instruction + closingInstruction + SharedInstructions.ChainedEvaluatorRationaleCap,
 	)
 
 	feedbackAnalysisModule := dspymodules.New(feedbackAnalysisSignature, dspymodules.Config{Name: roleName + " - Feedback Analysis"})
-
-	scoreCriterionIDs := criteria.ParseCriterionIDsFromMappingPrompt(scoreGenerationPrompt)
 
 	if scoreBackend == nil {
 		scoreInstruction := scoreGenerationPrompt
@@ -335,6 +385,8 @@ func createChainedEvaluatorModule(
 		signature:              combinedSignature,
 		scoreCriterionIDs:      scoreCriterionIDs,
 		scoreGenerationPrompt:  scoreGenerationPrompt,
+		stages:                 append([]EvaluatorStage(nil), spec.prompts.Stages...),
+		faultJudges:            append([]faults.Judge(nil), spec.faultJudges...),
 	}, nil
 }
 
@@ -353,25 +405,13 @@ func (c *ChainedEvaluatorModule) processFeedbackThenScore(ctx context.Context, i
 		return nil, fmt.Errorf("feedback analysis returned empty result")
 	}
 
-	feedbackValue, exists := feedbackResult["feedback"]
-	if !exists {
-		availableFields := make([]string, 0, len(feedbackResult))
-		for k := range feedbackResult {
-			availableFields = append(availableFields, k)
-		}
-		return nil, fmt.Errorf("feedback field is missing in feedback analysis result (available fields: %v)", availableFields)
-	}
-	feedback, ok := feedbackValue.(string)
-	if !ok {
-		return nil, fmt.Errorf("feedback field is not a string (type: %T, value: %v)", feedbackValue, feedbackValue)
-	}
-	if feedback == "" {
-		return nil, fmt.Errorf("feedback field is empty in feedback analysis result - evaluator should always provide feedback (even if just a positive affirmation)")
-	}
-
 	analysisAck, err := ExtractRequiredReasoningField(feedbackResult)
 	if err != nil {
 		return nil, fmt.Errorf("feedback analysis missing directives_ack: %w", err)
+	}
+	feedback, findings, err := c.settleFeedback(ctx, inputs, feedbackResult, opts...)
+	if err != nil {
+		return nil, err
 	}
 
 	emitEvaluatorStage(ctx, c.name, "scoring")
@@ -407,11 +447,79 @@ func (c *ChainedEvaluatorModule) processFeedbackThenScore(ctx context.Context, i
 	}
 	combinedAck := analysisAck + "\n\n" + generated.DirectivesAck
 
-	return map[string]interface{}{
+	result := map[string]interface{}{
 		"feedback":         feedback,
 		"criterion_scores": criterionScores,
 		FieldDirectivesAck: combinedAck,
-	}, nil
+	}
+	if findings != nil {
+		result[FieldFindings] = findings
+	}
+	return result, nil
+}
+
+// settleFeedback turns the finding call's answer into the feedback that scoring
+// and the consolidator read. With stages, the judges decide which faults stand
+// before anything is scored, so a dropped fault cannot cost points.
+func (c *ChainedEvaluatorModule) settleFeedback(ctx context.Context, inputs, answer map[string]interface{}, opts ...core.Option) (string, *faults.Findings, error) {
+	if len(c.stages) == 0 {
+		feedback, err := readFeedback(answer)
+		return feedback, nil, err
+	}
+	notes, found, err := readStages(c.stages, c.scoreCriterionIDs, answer)
+	if err != nil {
+		return "", nil, fmt.Errorf("feedback analysis: %w", err)
+	}
+	if len(c.faultJudges) > 0 {
+		emitEvaluatorStage(ctx, c.name, "judging faults")
+	}
+	kept, dropped, err := faults.Decide(ctx, c.faultJudges, faults.JudgeRequest{
+		GeneratorInput:  toAnyMap(inputs[FieldGeneratorInput]),
+		GeneratorOutput: toAnyMap(inputs[FieldGeneratorOutput]),
+		Faults:          found,
+		ModuleOptions:   opts,
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return faults.Checklist(c.name, kept), &faults.Findings{StageNotes: notes, Kept: kept, Dropped: dropped}, nil
+}
+
+func readFeedback(answer map[string]interface{}) (string, error) {
+	feedbackValue, exists := answer[FieldFeedback]
+	if !exists {
+		availableFields := make([]string, 0, len(answer))
+		for k := range answer {
+			availableFields = append(availableFields, k)
+		}
+		return "", fmt.Errorf("feedback field is missing in feedback analysis result (available fields: %v)", availableFields)
+	}
+	feedback, ok := feedbackValue.(string)
+	if !ok {
+		return "", fmt.Errorf("feedback field is not a string (type: %T, value: %v)", feedbackValue, feedbackValue)
+	}
+	if feedback == "" {
+		return "", fmt.Errorf("feedback field is empty in feedback analysis result - evaluator should always provide feedback (even if just a positive affirmation)")
+	}
+	return feedback, nil
+}
+
+// HasStages reports whether this evaluator answers in stages.
+func (c *ChainedEvaluatorModule) HasStages() bool {
+	return c != nil && len(c.stages) > 0
+}
+
+// ValidateStages checks a staged answer, so a malformed one can be retried in
+// the finding call instead of failing the whole evaluation.
+func (c *ChainedEvaluatorModule) ValidateStages(answer map[string]any) error {
+	if !c.HasStages() {
+		return fmt.Errorf("evaluator has no stages")
+	}
+	if _, err := ExtractRequiredReasoningField(answer); err != nil {
+		return err
+	}
+	_, _, err := readStages(c.stages, c.scoreCriterionIDs, answer)
+	return err
 }
 
 func toAnyMap(value interface{}) map[string]any {
@@ -570,6 +678,8 @@ func (c *ChainedEvaluatorModule) Clone() core.Module {
 		signature:              c.signature,
 		scoreCriterionIDs:      c.scoreCriterionIDs,
 		scoreGenerationPrompt:  c.scoreGenerationPrompt,
+		stages:                 append([]EvaluatorStage(nil), c.stages...),
+		faultJudges:            append([]faults.Judge(nil), c.faultJudges...),
 	}
 	if provider, ok := c.scoreBackend.(scoring.ScoreModuleProvider); ok {
 		if scoreModule := provider.ScoreModule(); scoreModule != nil {

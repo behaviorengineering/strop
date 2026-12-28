@@ -80,6 +80,26 @@ Do not put timestamps, piece ids, notes, feedback, or version in the instruction
 
 **Empty `feedback`:** Contract violation — mandatory-field validation MUST fail so `RetryModuleInterceptor` re-runs; never inject synthetic checklist lines.
 
+**Stages (optional):** An evaluator MAY work through named steps before it reports. Set `Stages` on its `ChainedEvaluatorRolePrompts`; the model writes one field per stage, in order, in one call, and then `faults`, one item per fault (`criterion_id | "quoted words" | problem`). Strop turns the faults into the `feedback` checklist, so scoring and consolidation do not change. No `Stages` keeps the single `feedback` field.
+
+- MUST keep everything about a stage (`Name`, `Holds`, `Task`) in the evaluator's definition. MUST NOT branch on a stage or evaluator name in code.
+- MUST NOT describe a stage field with words the parser reads as a list or a map ("list of", "array", "map", "dictionary"). Strop rejects it when the module is built.
+- `FaultJudgeFactory` MAY add decision calls that keep or drop each fault. They run in order, before scoring, so a dropped fault cannot lower a score.
+- Stage notes and dropped faults come back in `AggregatedEvaluation.AgentFindings`, for the record only. MUST NOT feed them to a generator or the consolidator.
+
+CORRECT:
+```go
+Stages: []dspy.EvaluatorStage{
+	{Name: "collect", Holds: "Sentences that may break a rule.", Task: "Copy and number each one. Judge nothing yet."},
+	{Name: "dig", Holds: "What is wrong with each, and why.", Task: "Take each sentence in collect and give a verdict."},
+},
+```
+
+PROHIBITED:
+```go
+if stage.Name == "dig" { feedback = notes[stage.Name] }
+```
+
 **AI cadence (reader-facing prose):** Jobs that emit human-readable explanatory prose (essay composition/polish, claims thoughts, video TL;DW, newsletter-like jobs) MUST attach `strop/evaluation/aicadence` via `dspy.AppendAICadenceEvaluator` and prefer a **cheap** model for that role through `CreateChainedEvaluatorsFromConfig` `roleProviders` — the same class of MUST as wiring `RetryModuleInterceptor`. Score only `no_aphorism_stack`. Do **not** copy cadence prompts into each `{job}_modules.go`. Do **not** attach on vernacular-aphorism jobs (sayings fluff/ideation) or structural extractors (chapters/speakers). Optional Go belt: `aicadence.HeuristicFeedback` plus product phrase banks.
 
 **CONSTRAINT:** A check that decides what generated prose means MUST be a criterion on the chained evaluator. A check that counts words, matches an id, or requires a label MUST stay in Go. MUST NOT abort a job or cap its score from a substring or regex over generated prose before `Evaluate`. The optional AI cadence Go belt in this section is the only Go prose heuristic this skill allows.
@@ -105,6 +125,8 @@ The evaluator is asked whether a candidate id string equals a catalog id.
 |------|------------------|
 | `DefaultChainedEvaluatorSignature` | `strop/dspy/chained_evaluator.go` |
 | `ChainedEvaluatorConfig` | `strop/dspy/chained_evaluator_config.go` |
+| `EvaluatorStage` | `strop/dspy/evaluator_stages.go` |
+| `Fault`, `Judge`, `Findings` | `strop/evaluation/faults` |
 | `CreateChainedEvaluatorsFromConfig` | `strop/dspy/factory/evaluator_factory.go` |
 | `AppendAICadenceEvaluator` / `aicadence` | `strop/dspy/aicadence_append.go`, `strop/evaluation/aicadence` |
 | `ConsolidatorPromptBuilder` | `strop/dspy/chained_evaluator.go` |

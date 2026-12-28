@@ -24,6 +24,10 @@ const (
 	FieldFeedback        = "feedback"
 	FieldRationale       = "rationale"
 	FieldDirectivesAck   = "directives_ack"
+	// FieldFaults is the last field a staged evaluator writes: one fault per item.
+	FieldFaults = "faults"
+	// FieldFindings holds a staged evaluator's *faults.Findings, for the record only.
+	FieldFindings = "findings"
 
 	// Consolidator input/output fields.
 	FieldIndividualFeedbacks  = "individual_feedbacks"

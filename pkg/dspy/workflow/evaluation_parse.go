@@ -10,6 +10,7 @@ import (
 	"github.com/behaviorengineering/strop/pkg/dspy/rawresponse"
 	"github.com/behaviorengineering/strop/pkg/evaluation"
 	"github.com/behaviorengineering/strop/pkg/evaluation/criteria"
+	"github.com/behaviorengineering/strop/pkg/evaluation/faults"
 )
 
 func getMapKeys(m map[string]interface{}) []string {
@@ -178,6 +179,13 @@ func (w *ParallelEvaluationWorkflow) parseEvaluationResult(
 		return nil, fmt.Errorf("directives_ack field is missing or empty in evaluator result (evaluator: %s): %w", roleKey, err)
 	}
 
+	var findings *faults.Findings
+	if value, present := result[stropdspy.FieldFindings]; present {
+		if findings, ok = value.(*faults.Findings); !ok {
+			return nil, fmt.Errorf("findings has invalid type %T in evaluator result (evaluator: %s)", value, roleKey)
+		}
+	}
+
 	agentName := roleKey.String()
 	if w.roleInfo != nil {
 		agentName = w.roleInfo.EvaluatorName(roleKey)
@@ -189,5 +197,6 @@ func (w *ParallelEvaluationWorkflow) parseEvaluationResult(
 		CriterionScores: criterionScores,
 		Feedback:        feedback,
 		Rationale:       rationale,
+		Findings:        findings,
 	}, nil
 }

@@ -206,6 +206,7 @@ func (w *ParallelEvaluationWorkflow) Evaluate(
 		AgentScores:          agentScores,
 		AgentFeedback:        agentFeedback,
 		AgentRationale:       agentRationale,
+		AgentFindings:        agentFindings(individualEvals),
 		EvaluationTime:       time.Since(startTime),
 	}, nil
 }
@@ -330,6 +331,7 @@ func (w *ParallelEvaluationWorkflow) EvaluateStream(
 		AgentScores:          agentScores,
 		AgentFeedback:        agentFeedback,
 		AgentRationale:       agentRationale,
+		AgentFindings:        agentFindings(individualEvals),
 		EvaluationTime:       time.Since(startTime),
 	}, nil
 }

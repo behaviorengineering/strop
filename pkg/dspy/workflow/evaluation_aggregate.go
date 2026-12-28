@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/behaviorengineering/strop/pkg/evaluation"
+	"github.com/behaviorengineering/strop/pkg/evaluation/faults"
 )
 
 func (w *ParallelEvaluationWorkflow) calculateWeightedScore(
@@ -126,4 +127,19 @@ func (w *ParallelEvaluationWorkflow) calculateWeightedCriterionScores(
 	}
 
 	return result, nil
+}
+
+// agentFindings collects the staged evaluators' records by agent name, or nil when there are none.
+func agentFindings(individualEvals []*evaluation.IndividualEvaluation) map[string]*faults.Findings {
+	var out map[string]*faults.Findings
+	for _, eval := range individualEvals {
+		if eval.Findings == nil {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]*faults.Findings)
+		}
+		out[eval.AgentName] = eval.Findings
+	}
+	return out
 }
