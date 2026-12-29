@@ -100,6 +100,23 @@ PROHIBITED:
 if stage.Name == "dig" { feedback = notes[stage.Name] }
 ```
 
+**A chat model as the decision model (optional):** Code that asks a decision model takes a `decide.SystemOneClient`. `facade.New(llm, facade.Options{})` is one with a chat model behind it, so a host MAY swap or compare models without changing the caller. `facade.Handler` serves the same thing over HTTP.
+
+- MUST keep questions, criteria and cut-offs in the caller. The facade holds none.
+- MUST pick the cut-off again for each model. A chat model writes its percentage down; it does not measure it.
+- MUST NOT serve `facade.Handler` to callers the host does not trust. It checks no credentials.
+
+CORRECT:
+```go
+client, err := facade.New(llm, facade.Options{})
+backend, err := jev.NewBackend(client, criterionIDs, jev.Options{})
+```
+
+PROHIBITED:
+```go
+cutoff := 0.85 // set for a decision model, reused for a chat model
+```
+
 **AI cadence (reader-facing prose):** Jobs that emit human-readable explanatory prose (essay composition/polish, claims thoughts, video TL;DW, newsletter-like jobs) MUST attach `strop/evaluation/aicadence` via `dspy.AppendAICadenceEvaluator` and prefer a **cheap** model for that role through `CreateChainedEvaluatorsFromConfig` `roleProviders` — the same class of MUST as wiring `RetryModuleInterceptor`. Score only `no_aphorism_stack`. Do **not** copy cadence prompts into each `{job}_modules.go`. Do **not** attach on vernacular-aphorism jobs (sayings fluff/ideation) or structural extractors (chapters/speakers). Optional Go belt: `aicadence.HeuristicFeedback` plus product phrase banks.
 
 **CONSTRAINT:** A check that decides what generated prose means MUST be a criterion on the chained evaluator. A check that counts words, matches an id, or requires a label MUST stay in Go. MUST NOT abort a job or cap its score from a substring or regex over generated prose before `Evaluate`. The optional AI cadence Go belt in this section is the only Go prose heuristic this skill allows.
@@ -127,6 +144,7 @@ The evaluator is asked whether a candidate id string equals a catalog id.
 | `ChainedEvaluatorConfig` | `strop/dspy/chained_evaluator_config.go` |
 | `EvaluatorStage` | `strop/dspy/evaluator_stages.go` |
 | `Fault`, `Judge`, `Findings` | `strop/evaluation/faults` |
+| `facade.New`, `facade.Handler` | `strop/evaluation/scoring/jev/facade` |
 | `CreateChainedEvaluatorsFromConfig` | `strop/dspy/factory/evaluator_factory.go` |
 | `AppendAICadenceEvaluator` / `aicadence` | `strop/dspy/aicadence_append.go`, `strop/evaluation/aicadence` |
 | `ConsolidatorPromptBuilder` | `strop/dspy/chained_evaluator.go` |
