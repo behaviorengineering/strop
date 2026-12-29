@@ -8,6 +8,7 @@ import (
 
 	stropdspy "github.com/behaviorengineering/strop/pkg/dspy"
 	dspymodules "github.com/behaviorengineering/strop/pkg/dspy/modules"
+	stropvalidation "github.com/behaviorengineering/strop/pkg/dspy/validation"
 
 	"github.com/XiaoConstantine/dspy-go/pkg/core"
 )
@@ -110,6 +111,40 @@ func (c *ModuleConfigurator) SetupModule(
 	return nil
 }
 
+// addStageValidator makes a malformed staged answer fail inside the finding call,
+// where the retry can ask again. It goes on this one module, not in the validator
+// registry, because two jobs may share a role name and only one of them have stages.
+func (c *ModuleConfigurator) addStageValidator(chainedModule, feedbackAnalysisModule core.Module) error {
+	staged, ok := chainedModule.(interface {
+		HasStages() bool
+		ValidateStages(answer map[string]any) error
+	})
+	if !ok || !staged.HasStages() {
+		return nil
+	}
+	interceptable, err := dspymodules.AsInterceptable(feedbackAnalysisModule)
+	if err != nil {
+		return err
+	}
+	chain := interceptable.GetInterceptors()
+	if len(chain) == 0 {
+		return fmt.Errorf("staged evaluator has no structured output parser")
+	}
+	validate := func(_ context.Context, _, outputs map[string]any, _ *core.ModuleInfo) error {
+		return staged.ValidateStages(outputs)
+	}
+	var validationLogger stropvalidation.Logger
+	if c.interceptorSetup.logger != nil {
+		validationLogger = c.interceptorSetup.logger
+	}
+	// SetupModule puts the parser last, so the check just before it reads parsed fields.
+	parser := len(chain) - 1
+	withCheck := append([]core.ModuleInterceptor(nil), chain[:parser]...)
+	withCheck = append(withCheck, stropvalidation.ValidationInterceptor(validate, validationLogger), chain[parser])
+	interceptable.SetInterceptors(withCheck)
+	return nil
+}
+
 // SetupChainedModule configures a chained module by setting up both internal modules.
 // Chained modules contain two internal modules (e.g., feedback analysis + score generation).
 // scoreLLMProvider must be non-nil when the score generation LLM module is present; pass nil when score uses an injected backend only.
@@ -128,6 +163,9 @@ func (c *ModuleConfigurator) SetupChainedModule(
 		feedbackAnalysisModule := cm.GetFeedbackAnalysisModule()
 		if err := c.SetupModule(ctx, feedbackProvider, feedbackAnalysisModule, errorPrefix+" - Feedback Analysis"); err != nil {
 			return err
+		}
+		if err := c.addStageValidator(chainedModule, feedbackAnalysisModule); err != nil {
+			return fmt.Errorf("%s - Feedback Analysis: %w", errorPrefix, err)
 		}
 
 		scoreModule := cm.GetScoreGenerationModule()

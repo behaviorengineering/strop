@@ -1,6 +1,10 @@
 package evaluation
 
-import "time"
+import (
+	"time"
+
+	"github.com/behaviorengineering/strop/pkg/evaluation/faults"
+)
 
 // IndividualEvaluation is the result from a single evaluator.
 // Used by the evaluation workflow; no pipeline-specific imports.
@@ -11,6 +15,8 @@ type IndividualEvaluation struct {
 	CriterionScores map[string]float64 `json:"criterion_scores"`
 	Feedback        string             `json:"feedback"`
 	Rationale       string             `json:"rationale,omitempty"`
+	// Findings holds a staged evaluator's notes and faults. Nil for an evaluator without stages.
+	Findings *faults.Findings `json:"findings,omitempty"`
 	// Error is for in-memory use; not serialized to JSON (error type marshals poorly).
 	Error error `json:"-"`
 	// ErrorMessage is the string form for JSON/API; set this when setting Error so serialization is useful.
@@ -25,7 +31,9 @@ type AggregatedEvaluation struct {
 	AgentScores          map[string]float64 `json:"agent_scores"`
 	AgentFeedback        map[string]string  `json:"agent_feedback"`
 	AgentRationale       map[string]string  `json:"agent_rationale,omitempty"`
-	EvaluationTime       time.Duration      `json:"evaluation_time"`
+	// AgentFindings holds each staged evaluator's notes and faults, for the record only.
+	AgentFindings  map[string]*faults.Findings `json:"agent_findings,omitempty"`
+	EvaluationTime time.Duration               `json:"evaluation_time"`
 }
 
 // RoleInfo provides role metadata for the evaluation workflow.
