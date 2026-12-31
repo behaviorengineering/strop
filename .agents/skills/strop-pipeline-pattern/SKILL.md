@@ -14,7 +14,7 @@ description: >-
 
 **Outbound HTTP:** `LLMFactory` wraps the shared `*http.Client` Transport with retry on 429/5xx (failsafe-go). That is separate from `RetryModuleInterceptor` (module validation) and from orchestration `transient_infra` step backoff.
 
-**Related:** `.cursor/skills/strop-orchestration/SKILL.md`, `.cursor/skills/dspy-xml-structured-output/SKILL.md`, `.cursor/skills/dspy-prompt-engineering/SKILL.md`, `.cursor/skills/dspy-module-patterns/SKILL.md`, `.cursor/skills/dspy-pipeline-isolation/SKILL.md`, `.cursor/skills/golang-quality/SKILL.md` (CONSTRAINT 16 durable AI dumps; CONSTRAINT 17 module isolation). Product-specific overlays (YouTube, sayings paths) may exist as a **project** skill — load both; do not invent a second job pattern.
+**Related:** `../strop-orchestration/SKILL.md`, `.cursor/skills/dspy-xml-structured-output/SKILL.md`, `.cursor/skills/dspy-prompt-engineering/SKILL.md`, `.cursor/skills/dspy-module-patterns/SKILL.md`, `.cursor/skills/dspy-pipeline-isolation/SKILL.md`, `.cursor/skills/golang-quality/SKILL.md` (CONSTRAINT 16 durable AI dumps; CONSTRAINT 17 module isolation). Product-specific overlays (YouTube, sayings paths) may exist as a **project** skill — load both; do not invent a second job pattern.
 
 ---
 

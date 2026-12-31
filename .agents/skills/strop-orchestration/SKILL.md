@@ -10,7 +10,7 @@ description: >-
 
 **Module:** `github.com/behaviorengineering/strop`. Full package map: strop `README.md`.
 
-**Related:** `.cursor/skills/strop-pipeline-pattern/SKILL.md`, `.cursor/skills/dspy-go-debugging/SKILL.md` (§5 orchestration).
+**Related:** `../strop-pipeline-pattern/SKILL.md`, `.cursor/skills/dspy-go-debugging/SKILL.md` (§5 orchestration).
 
 ---
 
@@ -58,7 +58,7 @@ description: >-
 
 | FailureClass | Agent action |
 | --- | --- |
-| `transient_infra` | Mechanical pace/retry/backoff only; MUST follow `.cursor/skills/inference-pace/SKILL.md` (gate + `core.LLM` decorator); MUST NOT call `PlanRepair` |
+| `transient_infra` | Mechanical pace/retry/backoff only; MUST follow `../inference-pace/SKILL.md` (gate + `core.LLM` decorator); MUST NOT call `PlanRepair` |
 | `semantic_gate` | Normal retries then `PhaseCompensator` when implemented |
 | `hard` | Fix config/data; fail closed |
 | `cancelled` | Stop; user or ctx cancelled |

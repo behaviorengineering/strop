@@ -4,17 +4,17 @@ This module is a Go library for tempering LLM outputs (evaluate, refine, gate). 
 
 **Load these skills before you wire pipelines, orchestration loops, or human review on strop:**
 
-1. [ai-copilots/skills/README.md](ai-copilots/skills/README.md) (index)
-2. [ai-copilots/skills/strop-pipeline-pattern/SKILL.md](ai-copilots/skills/strop-pipeline-pattern/SKILL.md) (JobRunner, clients, modules, evaluators)
-3. [ai-copilots/skills/strop-orchestration/SKILL.md](ai-copilots/skills/strop-orchestration/SKILL.md) (refinement and composition loops)
-4. [ai-copilots/skills/strop-human-review/SKILL.md](ai-copilots/skills/strop-human-review/SKILL.md) (Gate, reviewflow ports)
-5. [ai-copilots/skills/openai-batch/SKILL.md](ai-copilots/skills/openai-batch/SKILL.md) (RLM `QueryBatched` → OpenAI Batch, PreferBatch defaults)
+1. [.agents/skills/README.md](.agents/skills/README.md) (index)
+2. [.agents/skills/strop-pipeline-pattern/SKILL.md](.agents/skills/strop-pipeline-pattern/SKILL.md) (JobRunner, clients, modules, evaluators)
+3. [.agents/skills/strop-orchestration/SKILL.md](.agents/skills/strop-orchestration/SKILL.md) (refinement and composition loops)
+4. [.agents/skills/strop-human-review/SKILL.md](.agents/skills/strop-human-review/SKILL.md) (Gate, reviewflow ports)
+5. [.agents/skills/openai-batch/SKILL.md](.agents/skills/openai-batch/SKILL.md) (RLM `QueryBatched` → OpenAI Batch, PreferBatch defaults)
 
 Cross-product DSPy-Go practice (`dspy-*` skills) lives in the host's shared cursor-packs, not in this module.
 
-## Wire host discovery
+## Where agents find the skills
 
-Skills ship under [ai-copilots/](ai-copilots/). Execute [ai-copilots/BOOTSTRAP.md](ai-copilots/BOOTSTRAP.md) in **wire mode** to symlink into `.cursor/skills` (or Copilot / Claude / Codex skill dirs).
+Skills live in [.agents/skills/](.agents/skills/). Cursor and Codex read that folder themselves, and Claude Code finds each skill through a link in `.claude/skills/`. A project that uses strop as a dependency links them once with [.agents/BOOTSTRAP.md](.agents/BOOTSTRAP.md).
 
 Resolve the module root when strop is only a Go dependency:
 
@@ -28,7 +28,7 @@ go list -m -f '{{.Dir}}' github.com/behaviorengineering/strop
 - MUST NOT scatter new public packages at the module root.
 
 
-MUST keep host links pointing at this module's `ai-copilots/skills/` tree. MUST NOT copy skill bodies into the host unless links fail and the user approves.
+MUST keep host links pointing at this module's `.agents/skills/` tree. MUST NOT copy skill bodies into the host unless links fail and the user approves.
 
 ## SonarCloud
 

@@ -12,7 +12,7 @@ description: >-
 
 **Principle:** strop ships the **Gate**, feedback normalizers, reviewflow **engine**, and port interfaces. The app implements **ports** (Prompter, Generator, Session), persists evaluations, and wires job/step constants at container startup.
 
-**Related:** `.cursor/skills/strop-pipeline-pattern/SKILL.md`. Product classroom UX (pterm, learning index) stays in the **consumer** repo.
+**Related:** `../strop-pipeline-pattern/SKILL.md`. Product classroom UX (pterm, learning index) stays in the **consumer** repo.
 
 ---
 
