@@ -11,7 +11,7 @@ description: >-
 
 **Module:** `github.com/behaviorengineering/strop` (`pkg/openaibatch`, `pkg/dspy/subllm`, `pkg/dspy` RLM config).
 
-**Related:** `.cursor/skills/inference-pace/SKILL.md` (outer controller `Generate` pacing; batch does not replace the admit gate on sync paths).
+**Related:** `../inference-pace/SKILL.md` (outer controller `Generate` pacing; batch does not replace the admit gate on sync paths).
 
 ---
 

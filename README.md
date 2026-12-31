@@ -4,7 +4,7 @@ Toolkit for tempering LLM outputs: evaluate, refine, and gate until they pass. N
 
 Module: `github.com/behaviorengineering/strop`. Public imports: `github.com/behaviorengineering/strop/pkg/<domain>`. Apps map config and logger at the boundary, then run generate → evaluate → optional Gate reject-and-regen.
 
-Agents: start at [AGENTS.md](AGENTS.md). Skills live in [ai-copilots/skills/](ai-copilots/skills/) (wire with [ai-copilots/BOOTSTRAP.md](ai-copilots/BOOTSTRAP.md)).
+Agents: start at [AGENTS.md](AGENTS.md). Skills live in [.agents/skills/](.agents/skills/) (link them into another project with [.agents/BOOTSTRAP.md](.agents/BOOTSTRAP.md)).
 
 ## Import path
 
